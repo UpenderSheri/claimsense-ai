@@ -1,0 +1,11 @@
+{
+  "policy_id": "POL-001",
+  "policy_version": "2026.1",
+  "effective_date": "2026-01-01",
+  "expiration_date": "2026-12-31",
+  "status": "ACTIVE",
+  "coverages": [
+    "COLLISION",
+    "PROPERTY_DAMAGE"
+  ]
+}

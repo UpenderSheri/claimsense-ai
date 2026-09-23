@@ -1,0 +1,13 @@
+{
+  "claim_id": "CLM-001",
+  "policy_id": "POL-001",
+  "loss_date": "2026-08-15",
+  "claim_status": "OPEN",
+  "claim_amount": 4850.00,
+  "currency": "USD",
+  "narrative": "The insured vehicle was struck from the rear while stopped at a traffic signal. The vehicle sustained damage to the rear bumper and trunk area. No injuries were reported.",
+  "document_ids": [
+    "DOC-001",
+    "DOC-002"
+  ]
+}

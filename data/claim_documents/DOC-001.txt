@@ -1,0 +1,16 @@
+DOCUMENT ID: DOC-001
+CLAIM ID: CLM-001
+DOCUMENT TYPE: ACCIDENT_REPORT
+
+ACCIDENT REPORT
+
+Date of Loss: 2026-08-15
+
+The insured vehicle was stopped at a traffic signal when it
+was struck from the rear by another vehicle.
+
+Damage was observed to the rear bumper and trunk area.
+
+No injuries were reported at the scene.
+
+The insured vehicle was able to be driven from the scene.

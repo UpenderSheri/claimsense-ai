@@ -1,0 +1,15 @@
+DOCUMENT ID: DOC-002
+CLAIM ID: CLM-001
+DOCUMENT TYPE: REPAIR_ESTIMATE
+
+VEHICLE REPAIR ESTIMATE
+
+Estimated Repair Cost: $4,850.00
+
+Damage Assessment:
+- Rear bumper replacement
+- Trunk panel repair
+- Rear impact inspection
+- Paint and refinishing
+
+Total Estimated Repair Cost: $4,850.00

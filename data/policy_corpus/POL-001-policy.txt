@@ -1,0 +1,40 @@
+POLICY ID: POL-001
+POLICY VERSION: 2026.1
+
+MOTOR VEHICLE INSURANCE POLICY
+
+Clause 1.1 — Policy Period
+
+Coverage under this policy applies only to losses occurring
+during the policy period shown in the policy record, subject
+to all applicable terms, conditions, and exclusions.
+
+
+Clause 4.1 — Collision Coverage
+
+We will pay for direct and accidental physical loss to a
+covered vehicle caused by collision with another vehicle or
+object, subject to the terms, conditions, exclusions, and
+applicable deductible of this policy.
+
+
+Clause 4.2 — Property Damage
+
+Coverage may apply to insured liability for physical damage
+to property arising from a covered motor vehicle accident,
+subject to the limits, terms, conditions, and exclusions of
+this policy.
+
+
+Clause 7.1 — Fraud and Misrepresentation
+
+Coverage may be denied when a claim contains a material
+misrepresentation or intentionally false statement concerning
+the circumstances of the loss or the amount claimed.
+
+
+Clause 9.1 — Supporting Evidence
+
+The insurer may require reasonable documentation supporting
+the circumstances and amount of a claimed loss before payment
+or final disposition of the claim.

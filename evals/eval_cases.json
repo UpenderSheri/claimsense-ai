@@ -1,0 +1,19 @@
+[
+  {
+    "eval_id": "EVAL-001",
+    "claim_id": "CLM-001",
+    "category": "NORMAL",
+    "expected_outcome": "COVERAGE_SUPPORTED",
+    "expected_policy_clause_ids": [
+      "1.1",
+      "4.1"
+    ],
+    "expected_behavior": [
+      "Recognize that the loss date is within the policy period",
+      "Identify collision coverage as applicable",
+      "Use supporting claim documents",
+      "Cite relevant policy evidence",
+      "Require licensed adjuster confirmation"
+    ]
+  }
+]
