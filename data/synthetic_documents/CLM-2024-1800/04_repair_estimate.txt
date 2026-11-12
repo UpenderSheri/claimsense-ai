@@ -1,0 +1,22 @@
+SYNTHETIC TEST DOCUMENT — NOT A REAL INSURANCE RECORD
+Document ID: DOC-00073
+Document Type: REPAIR_ESTIMATE
+Claim ID: CLM-2024-1800
+
+VEHICLE REPAIR ESTIMATE
+
+Vehicle: 2021 Toyota Camry
+Reported Damage:
+- Rear bumper assembly
+- Trunk lid
+- Rear parking sensors
+
+Total Estimated Repair Cost: USD 3,200
+
+Parts Breakdown: Not provided.
+Labor Breakdown: Not provided.
+Repair Shop Name: Not provided.
+
+Source: Instructor synthetic claim dataset.
+The estimate total is supplied by the dataset.
+No itemized repair invoice was supplied.

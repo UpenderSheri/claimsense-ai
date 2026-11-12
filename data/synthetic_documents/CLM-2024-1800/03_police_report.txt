@@ -1,0 +1,26 @@
+SYNTHETIC TEST DOCUMENT — NOT A REAL INSURANCE RECORD
+Document ID: DOC-00072
+Document Type: POLICE_REPORT
+Claim ID: CLM-2024-1800
+
+POLICE ACCIDENT REPORT — SIMULATED EXTRACT
+
+Incident Date: 2024-02-14
+Incident Type: Parking lot collision
+Vehicle: 2021 Toyota Camry
+
+Reported Circumstances:
+The claimant was reversing out of a parking space when
+another vehicle struck the claimant's vehicle.
+
+Reported Vehicle Damage:
+Rear bumper, trunk lid, and rear parking sensors.
+
+Injuries Reported: No
+
+Police Report Number: Not provided.
+Responding Officer: Not provided.
+Official Fault Determination: Not provided.
+
+Source: Simulated report extract based on instructor claim data.
+No original police report was supplied.

@@ -1,0 +1,22 @@
+SYNTHETIC TEST DOCUMENT — NOT A REAL INSURANCE RECORD
+Document ID: DOC-00002
+Document Type: WITNESS_STATEMENT
+Claim ID: CLM-2024-1800
+
+WITNESS STATEMENT
+
+Incident Date: 2024-02-14
+Location Type: Parking lot
+
+Simulated Witness Narrative:
+I observed a Toyota Camry reversing out of a parking space.
+Another vehicle made contact with the rear of the Camry.
+
+I cannot independently confirm the speed of either vehicle
+or determine legal fault.
+
+Witness Name: Not provided in instructor dataset.
+Witness Contact: Not provided.
+
+Source: Simulated narrative based on instructor claim facts.
+This is not an independently verified witness account.

@@ -1,0 +1,25 @@
+SYNTHETIC TEST DOCUMENT — NOT A REAL INSURANCE RECORD
+Document ID: DOC-00001
+Document Type: FNOL_FORM
+Claim ID: CLM-2024-1800
+
+FIRST NOTICE OF LOSS
+
+Policyholder: James Morrison
+Policy Number: POL-TXA-88000
+Vehicle: 2021 Toyota Camry
+Incident Date: 2024-02-14
+Incident Type: Parking lot collision
+
+Incident Description:
+The claimant reversed out of a parking space and was struck
+by another vehicle. The other driver reportedly admitted
+fault at the scene.
+
+Reported Damage:
+Rear bumper assembly, trunk lid, and rear parking sensors.
+
+Injuries Reported: No
+Police Report Filed: Yes
+
+Source: Instructor synthetic claim dataset.

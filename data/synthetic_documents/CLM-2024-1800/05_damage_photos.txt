@@ -1,0 +1,27 @@
+SYNTHETIC TEST DOCUMENT — NOT A REAL INSURANCE RECORD
+Document ID: DOC-00074
+Document Type: DAMAGE_PHOTOS
+Claim ID: CLM-2024-1800
+
+DAMAGE PHOTO DESCRIPTION — SIMULATED
+
+Vehicle: 2021 Toyota Camry
+Reported Damage Areas:
+- Rear bumper assembly
+- Trunk lid
+- Rear parking sensors
+
+Photo Count in Instructor Metadata: 8 pages
+
+Actual Image Files: Not supplied.
+
+Assessment:
+The instructor claim dataset reports damage to the
+listed rear vehicle components.
+
+The visual severity, exact damage dimensions, and
+repairability cannot be independently verified without
+reviewing the original photographs.
+
+Source: Instructor synthetic claim metadata.
+This document is not an actual image inspection.
