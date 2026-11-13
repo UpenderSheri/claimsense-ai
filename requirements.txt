@@ -100,3 +100,4 @@ openai==3.19.0
 openai-agents==0.22.3
 pydantic==2.13.5
 pytest==9.1.1
+pymupdf==1.27.1

@@ -1,4 +1,6 @@
 import json
+import pymupdf
+
 from pathlib import Path
 
 
@@ -45,24 +47,34 @@ def get_policy(policy_id: str) -> dict:
 
 @mcp.tool()
 def get_documents(claim_id: str) -> list[dict]:
-    """Retrieve synthetic text documents associated with a claim."""
+    """Retrieve instructor PDF documents for a claim."""
+
+    project_root = Path(__file__).resolve().parents[1]
+
     document_folder = (
-        Path(__file__).resolve().parents[1]
+        project_root
         / "data"
+        / "instructor"
+        / "session_pack"
         / "synthetic_documents"
+        / "claims"
         / claim_id
     )
 
     documents = []
 
-    for file_path in sorted(document_folder.glob("*.txt")):
+    for file_path in sorted(document_folder.glob("*.pdf")):
+        with pymupdf.open(file_path) as pdf:
+            content = "\n".join(
+                page.get_text() for page in pdf
+            )
+
         documents.append({
             "document_id": file_path.stem,
-            "content": file_path.read_text(encoding="utf-8"),
+            "content": content,
         })
 
     return documents
-
 
 if __name__ == "__main__":
     mcp.run(transport="stdio")
