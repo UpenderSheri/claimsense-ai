@@ -5,24 +5,26 @@ from dotenv import load_dotenv
 # Load API key from .env
 load_dotenv()
 
-# OpenAI client for embedding queries
-client = OpenAI()
 
-# Connect to our existing ChromaDB
-chroma_client = chromadb.PersistentClient(
-    path="chroma_db"
-)
-
-# Connect to the instructor's policy collection
-collection = chroma_client.get_collection(
-    name="autosure_policy_clauses"
-)
 
 
 def search_policy(
     query: str,
     n_results: int = 3
 ):
+    # OpenAI client for embedding queries
+    client = OpenAI()
+
+    # Connect to our existing ChromaDB
+    chroma_client = chromadb.PersistentClient(
+        path="chroma_db"
+    )
+
+    # Connect to the instructor's policy collection
+    collection = chroma_client.get_collection(
+        name="autosure_policy_clauses"
+    )
+
     response = client.embeddings.create(
         model="text-embedding-3-small",
         input=query
