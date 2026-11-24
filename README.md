@@ -116,6 +116,19 @@ python scripts/create_demo_credentials.py     # -> secrets/demo_credentials.json
 python retrieval/ingest.py                    # -> chroma_db/ (git-ignored)
 ```
 
+**Two kinds of JWT secret.** Keep them separate:
+
+| Variable | Used by | Needed for |
+|---|---|---|
+| `CLAIMSENSE_JWT_SECRET` (generic) | The local API, CLI, `get_token.py`, local MCP server and Docker containers | Everything in this README except AWS deployment |
+| `CLAIMSENSE_JWT_SECRET_<TARGET>`, e.g. `CLAIMSENSE_JWT_SECRET_PERSONAL` | Only `aws/deploy_mcp_lambda.py` and `aws/collect_evidence.py` | Signing tokens for one deployed AWS account (its copy lives in that account's SSM) |
+
+The target-specific secret is **not** used by the local API, CLI or Docker,
+and the generic one is never sent to AWS. If you have only a target secret,
+add a generic one for local use with the command in step 1 above (it appends
+a new line and never changes existing values). See
+[aws/DEPLOYMENT.md](aws/DEPLOYMENT.md) for target secrets.
+
 **Claim PDFs.** The instructor's claim documents come from the session pack and
 are not committed. Place them at
 `data/instructor/session_pack/synthetic_documents/claims/<CLAIM_ID>/*.pdf`.
@@ -176,8 +189,11 @@ export CLAIMSENSE_MCP_URL=http://127.0.0.1:8080/mcp     # API, CLI and smoke tes
 
 ## Docker
 
-The image contains the code and data but **no secrets** (`.env`, `secrets/`,
-`logs/`, `build/` and `aws/evidence/` are excluded). Its default command is the
+The image contains the code, the instructor data and PDFs, and (if built
+locally) the RAG index, but **no secrets**: `.env`, `secrets/`, `logs/`,
+`build/`, `aws/evidence/`, personal AWS target settings, host bytecode and
+macOS metadata are excluded by `.dockerignore`. Containers use the **generic**
+`CLAIMSENSE_JWT_SECRET` (see "Two kinds of JWT secret" above), passed at run time. Its default command is the
 MCP smoke test; CI builds it on every push.
 
 ```bash
@@ -339,14 +355,14 @@ separate cleanup policy.
 | Variable | Used by | Purpose |
 |---|---|---|
 | `OPENAI_API_KEY` | agents, RAG | OpenAI access (`OPENAI_MODEL` is not read; agents use `gpt-4o-mini`) |
-| `CLAIMSENSE_JWT_SECRET` | API, MCP, CLI | HS256 signing secret, ≥ 32 bytes |
+| `CLAIMSENSE_JWT_SECRET` | API, MCP, CLI, Docker | Generic HS256 signing secret for local use, ≥ 32 bytes |
 | `CLAIMSENSE_CREDENTIALS_FILE` | login | Demo password hashes (default `secrets/demo_credentials.json`) |
 | `CLAIMSENSE_ACCESS_TOKEN` | CLI, smoke test | A real user's JWT (`scripts/get_token.py`) |
 | `CLAIMSENSE_MCP_URL` | MCP client | Use HTTP instead of stdio |
 | `CLAIMSENSE_MCP_ALLOWED_HOSTS` | HTTP MCP server | Accepted Host headers (default `127.0.0.1:*,localhost:*`) |
 | `CLAIMSENSE_ACCESS_AUDIT_FILE` / `_SINK` | audit | File path / `file` or `stdout` |
 | `CLAIMSENSE_JWT_SECRET_SSM_PARAM` | Lambda | SSM parameter name holding the secret |
-| `CLAIMSENSE_JWT_SECRET_<TARGET>` | deploy scripts | Each AWS target's own secret (e.g. `_PERSONAL`, `_IK`) |
+| `CLAIMSENSE_JWT_SECRET_<TARGET>` | deploy and evidence scripts only | Each AWS target's own secret (e.g. `_PERSONAL`, `_IK`); not used locally |
 
 ## Known gaps and limitations
 

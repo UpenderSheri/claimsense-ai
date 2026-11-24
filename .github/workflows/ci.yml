@@ -28,4 +28,4 @@ jobs:
         run: python -m pytest tests/ -q
 
       - name: Build Docker image
-        run: docker build -t claimsense-ai:milestone3 .
+        run: docker build -t claimsense-ai:milestone4 .
