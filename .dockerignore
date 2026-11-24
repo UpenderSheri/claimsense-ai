@@ -9,3 +9,7 @@ __pycache__
 *.log
 docker_review.txt
 session_pack.zip
+secrets
+logs
+build
+aws/evidence

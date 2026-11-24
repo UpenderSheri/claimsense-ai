@@ -1,0 +1,84 @@
+"""Shared fixtures for Milestone 4 API tests.
+
+Every test that uses `api_env` gets its own temporary JWT secret, demo
+credentials, and audit files. Nothing is read from secrets/ or .env,
+nothing is written to logs/, and there are no interactive prompts.
+"""
+
+import json
+import secrets
+
+import pytest
+from fastapi.testclient import TestClient
+
+from services.auth import hash_password
+
+TEST_USERS = ["alice", "bob", "carol", "david", "eve"]
+
+
+@pytest.fixture
+def api_env(tmp_path, monkeypatch):
+    jwt_secret = secrets.token_urlsafe(48)
+    passwords = {user: secrets.token_urlsafe(16) for user in TEST_USERS}
+
+    credentials_path = tmp_path / "demo_credentials.json"
+    credentials_path.write_text(
+        json.dumps({user: hash_password(pw) for user, pw in passwords.items()}),
+        encoding="utf-8",
+    )
+    access_audit_path = tmp_path / "access_audit.jsonl"
+
+    monkeypatch.setenv("CLAIMSENSE_JWT_SECRET", jwt_secret)
+    monkeypatch.setenv("CLAIMSENSE_CREDENTIALS_FILE", str(credentials_path))
+    monkeypatch.setenv("CLAIMSENSE_ACCESS_AUDIT_FILE", str(access_audit_path))
+
+    # Safety net: any OpenAI call that was not mocked fails fast and locally.
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key-not-real")
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:9")
+
+    # Keep the Milestone 3 decision log out of the real logs/ folder.
+    monkeypatch.setattr(
+        "services.audit_logger.AUDIT_FILE", tmp_path / "claim_audit.jsonl"
+    )
+
+    return {
+        "jwt_secret": jwt_secret,
+        "passwords": passwords,
+        "access_audit_path": access_audit_path,
+    }
+
+
+@pytest.fixture
+def client(api_env):
+    from api.main import app
+
+    with TestClient(app) as test_client:  # runs the startup secret check
+        yield test_client
+
+
+@pytest.fixture
+def login(client, api_env):
+    """Return a function: login(user) -> Authorization headers."""
+
+    def _login(user):
+        response = client.post(
+            "/token",
+            data={"username": user, "password": api_env["passwords"][user]},
+        )
+        assert response.status_code == 200, response.text
+        return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+    return _login
+
+
+@pytest.fixture
+def audit_records(api_env):
+    """Return a function that reads the temporary access audit log."""
+
+    def _read():
+        path = api_env["access_audit_path"]
+        if not path.exists():
+            return []
+        return [json.loads(line) for line in path.read_text().splitlines()]
+
+    return _read

@@ -1,0 +1,244 @@
+# Deploying the ClaimSense MCP server to AWS Lambda
+
+This guide explains, in plain English, how the MCP server is put on AWS Lambda
+(SoW deliverable D5, Milestone 4), how to collect the AC-5/AC-6 evidence, and
+how to switch between AWS accounts (for example your personal account and the
+Interview Kickstart lab). Nothing here runs automatically: every AWS change
+needs `--apply` and you must type the target account's last 4 digits.
+
+## Targets: one name per AWS account
+
+A **target** is a short name for "deploy to this account". The same ZIP and
+code deploy to every target; only these settings differ:
+
+| Setting | Default for target `personal` | Where it lives |
+|---|---|---|
+| AWS CLI profile | `claimsense-personal` | `~/.aws/config` (your machine only) |
+| Region | `us-east-1` | default, or `aws/target_settings/personal.json` |
+| Expected account ID (optional safety pin) | not pinned | `aws/target_settings/personal.json` (git-ignored) |
+| JWT secret | `CLAIMSENSE_JWT_SECRET_PERSONAL` | your `.env` (git-ignored) |
+| Demo login passwords (hashes) | `secrets/demo_credentials.personal.json` | git-ignored |
+
+For the IK lab the same rules give `claimsense-ik`, `CLAIMSENSE_JWT_SECRET_IK`
+and `secrets/demo_credentials.ik.json`. To change a default, copy
+`aws/target_settings/example.json` to `aws/target_settings/<target>.json`.
+
+Safety rules built into the scripts:
+- Every AWS call uses **only** the target's profile and region. AWS credential
+  variables in your shell (`AWS_ACCESS_KEY_ID`, `AWS_PROFILE`, ...) are ignored,
+  so they cannot send a deploy to the wrong account.
+- Before changing anything, the deploy shows the target, profile, region and
+  the signed-in account (masked, e.g. `********1234`) and asks you to type its
+  last 4 digits. Root-user credentials are refused. If the target pins an
+  expected account ID, any other account is refused.
+- Each target has its **own** JWT secret. The deploy refuses if two targets
+  share one. Secrets are never copied between accounts.
+- Account IDs, role ARNs, Function URLs and SSM ARNs are never written in
+  code: they are looked up from AWS at run time.
+
+## What gets created in each account
+
+| Thing | Name | Why |
+|---|---|---|
+| Secret in SSM Parameter Store (SecureString, AWS-managed `aws/ssm` key) | `/claimsense/mcp/jwt-secret` | Signs and checks login tokens. Lambda reads it at start-up; it is never in the code, the ZIP, the function settings or the logs. |
+| IAM role | `claimsense-mcp-lambda` | The function may write its logs and read that one secret. Nothing else. |
+| CloudWatch log group, 90-day retention | `/aws/lambda/claimsense-mcp` | Where every audit record lands (SoW §6). |
+| Lambda function (Python 3.12, x86_64, 512 MB, 30 s) + AWS Lambda Web Adapter layer `LambdaAdapterLayerX86:30` | `claimsense-mcp` | Runs the same MCP server we test locally, over MCP's HTTP transport. |
+| Function URL, AuthType `NONE` | `https://<id>.lambda-url.<region>.on.aws/mcp` | AWS does not check callers here; **our code does**: every MCP tool rejects a request without a valid user JWT (DEC-012). |
+
+Expected cost: about $0 (Lambda free tier; tiny logs; standard SSM
+parameters are free). Reserved concurrency of 2 caps how many copies run.
+
+## Sign in (temporary credentials only)
+
+Never use the root user or create long-lived access keys for this. Two good
+options, both giving short-lived credentials that the CLI refreshes:
+
+**Option A - IAM Identity Center (recommended).** In the AWS console, enable
+IAM Identity Center, create a user for yourself, create a permission set from
+`aws/iam/claimsense-deployer-policy.json` (least privilege: only the
+ClaimSense resources), and assign it to your account. Then in the Codespace:
+
+```bash
+aws configure sso --profile claimsense-personal     # answer the prompts; region us-east-1
+aws sso login --profile claimsense-personal --use-device-code
+```
+
+`--use-device-code` shows a URL and a code to open in your own browser, which
+suits a Codespace.
+
+**Option B - console sign-in (`aws login`).** If Identity Center is not
+available on your account plan, sign in to the console as an IAM user (not
+root) that has the deployer policy, then:
+
+```bash
+aws login --profile claimsense-personal --remote
+```
+
+`--remote` prints a URL; you sign in in your browser and paste back the code.
+
+Check which account you are signed in to (read-only):
+`aws sts get-caller-identity --profile claimsense-personal --region us-east-1`.
+Do not paste credentials into chats, `.env`, or any file in this repository.
+
+## Step 0 - one-time local preparation per target
+
+Example for `personal` (replace with `ik` for the lab):
+
+1. Give the target its own JWT secret in `.env` **without printing it**:
+
+   ```bash
+   grep -q '^CLAIMSENSE_JWT_SECRET_PERSONAL=' .env 2>/dev/null || \
+     python -c "import secrets; print('CLAIMSENSE_JWT_SECRET_PERSONAL=' + secrets.token_urlsafe(48))" >> .env
+   ```
+
+   The deploy script only reads `.env`; it never writes or overwrites it.
+2. Create the target's demo logins (you choose the passwords at hidden prompts):
+
+   ```bash
+   CLAIMSENSE_CREDENTIALS_FILE=secrets/demo_credentials.personal.json \
+     python scripts/create_demo_credentials.py
+   ```
+3. Build the package once (the same ZIP serves every target):
+   `python scripts/build_mcp_lambda.py --smoke-python /usr/bin/python3.12`.
+
+## Step 1 - look at the plan (no AWS calls)
+
+```bash
+python aws/deploy_mcp_lambda.py --target personal
+```
+
+Shows the target, profile, region, secret variable and the eight steps, and
+checks the secret, the ZIP and that the profile exists - all locally.
+
+## Step 2 - deploy
+
+```bash
+python aws/deploy_mcp_lambda.py --target personal --apply
+```
+
+In order, it:
+
+0. **Checks who you are**: shows the account (masked) and the signed-in role,
+   refuses root or an unexpected account, and asks for the last 4 digits.
+1. **Checks** the ZIP and that it plus the adapter layer fits Lambda's 250 MB limit.
+2. **Stores the secret** in SSM. If it already exists it is *not* changed; the
+   script only checks (without printing) that it equals the target's secret,
+   and stops if not.
+3. **Creates the role** (or keeps it) with exactly the two permissions above.
+4. **Creates the log group** with 90-day retention.
+5. **Creates the function** (or uploads the new code and settings).
+6. **Limits concurrency** to 2 and reads it back. This cap is mandatory: if
+   AWS refuses it (new accounts often have a quota too small to reserve
+   capacity), the deploy **stops before the public URL is created**. Ask AWS
+   for a higher Lambda concurrency quota (Service Quotas), then deploy again.
+7. **Creates the Function URL** and the two public-invoke permissions AWS has
+   required since October 2025 (`lambda:InvokeFunctionUrl` and
+   `lambda:InvokeFunction` via the URL).
+8. **Locks the MCP server** to that URL's host name (other Host headers get 421).
+
+Running it again is safe: what exists is kept or updated, never duplicated.
+Every step and any error is saved in `aws/evidence/<target>/<timestamp>/deploy.log`.
+
+## Step 3 - collect evidence
+
+```bash
+python aws/collect_evidence.py --target personal             # settings only (read-only)
+python aws/collect_evidence.py --target personal --ac5-ac6   # + AC-5 / AC-6
+```
+
+- **AC-5**: alice and bob ask for `CLM-2024-2019` through the local API, which
+  calls the target's Lambda: expect alice 403, bob 200. The API uses the
+  target's own secret and demo logins for this run only.
+- **AC-6**: CloudWatch must hold exactly one MCP audit record for each of bob's
+  three MCP calls (user, tool, claim, result) and none for alice.
+- The audit lines are scanned for holder names, VINs, tokens and keys.
+
+Agents are replaced by the deterministic fallback unless you add
+`--with-agents` (real OpenAI calls). Results go to
+`aws/evidence/<target>/<timestamp>/` (git-ignored: review before sharing).
+
+## Switching from your personal account to the IK lab
+
+No code changes:
+
+1. Tighten the deployer policy first (see "Security concern" under
+   Permissions), then ask IK to grant it. It uses wildcards, not account IDs,
+   so it works in any account.
+2. Sign in to the lab as profile `claimsense-ik` (SSO, `aws login`, or the
+   temporary credentials the lab gives you saved under that profile name).
+3. Step 0 for `ik`: a new `CLAIMSENSE_JWT_SECRET_IK` and
+   `secrets/demo_credentials.ik.json`. Optionally pin the lab account in
+   `aws/target_settings/ik.json` (`"expected_account_id": "<12 digits>"`).
+4. `python aws/deploy_mcp_lambda.py --target ik`, then `--apply`, then
+   `python aws/collect_evidence.py --target ik --ac5-ac6`.
+
+Both deployments can exist side by side; neither touches the other. To run
+the local API against one of them by hand, set `CLAIMSENSE_MCP_URL` to that
+target's Function URL + `/mcp` and `CLAIMSENSE_JWT_SECRET` to that target's
+secret for that shell only (the evidence script does this for you).
+
+## If AWS refuses
+
+The deploy stops at the first refusal; the log shows the exact AWS error code
+and message, the region and the step - the evidence the SoW asks for (§7:
+"the attempt, the exact error, the region, and the decision"). Record the
+decision in `DECISIONS.md`; the same server keeps working locally over HTTP
+(`uvicorn mcp_server.http_app:app`) with AC-5/AC-6 covered by the tests.
+
+## Permissions
+
+The deploying identity needs `aws/iam/claimsense-deployer-policy.json`:
+SSM (the `/claimsense/mcp/*` parameter), IAM (only the
+`claimsense-mcp-lambda` role; `PassRole` only to Lambda; only the basic
+execution policy can be attached), Lambda (only `claimsense-mcp` plus reading
+the public adapter layer) and CloudWatch Logs (only its log group). It also
+contains the delete actions used by the cleanup below.
+
+**Security concern - fix before the IK account.** `iam:PutRolePolicy` on
+`claimsense-mcp-lambda`, together with `iam:PassRole` and the Lambda code
+actions, lets the holder give that role any permissions and run code as it
+(a privilege-escalation path). That is acceptable in a personal account whose
+owner is already administrator. Before asking IK to grant the policy, add a
+permissions boundary to the role (and require it with an
+`iam:PermissionsBoundary` condition) or have an administrator create the role
+once so the deployer needs no IAM write actions; consider moving the delete
+actions to a separate cleanup policy.
+
+Common blockers: lab accounts that deny IAM role creation or `iam:PassRole`;
+Lambda denied to assumed-role sessions (seen in the reference lab); an
+organization policy forbidding public Function URLs
+(`lambda:FunctionUrlAuthType`); new accounts whose concurrency quota is 10
+(the deploy stops before the public URL; request a quota increase). With the AWS-managed `aws/ssm` key no extra
+KMS permission is normally needed; a `KMSAccessDeniedException` would appear
+in the function's logs as a `SecretLoadError`.
+
+## Rollback (not run automatically; add `--profile claimsense-<target>`)
+
+- **Emergency stop** (blocks all requests, keeps everything):
+  `aws lambda put-function-concurrency --function-name claimsense-mcp --reserved-concurrent-executions 0 --region us-east-1 --profile claimsense-personal`
+  (undo: deploy again).
+- **Remove public access only**:
+  `aws lambda delete-function-url-config --function-name claimsense-mcp --region us-east-1 --profile claimsense-personal`
+- **Previous code version**: check out the previous commit, rebuild the ZIP,
+  and deploy again.
+- **Rotate a target's secret** (only if it leaked): delete that account's SSM
+  parameter, replace `CLAIMSENSE_JWT_SECRET_<TARGET>` in `.env`, deploy again.
+  Existing tokens for that target stop working.
+
+## Cleanup - delete everything in one account (not run automatically)
+
+```bash
+P="--profile claimsense-personal --region us-east-1"
+aws lambda delete-function-url-config --function-name claimsense-mcp $P
+aws lambda delete-function --function-name claimsense-mcp $P
+aws logs delete-log-group --log-group-name /aws/lambda/claimsense-mcp $P
+aws ssm delete-parameter --name /claimsense/mcp/jwt-secret $P
+aws iam delete-role-policy --role-name claimsense-mcp-lambda --policy-name claimsense-mcp-read-jwt-secret $P
+aws iam detach-role-policy --role-name claimsense-mcp-lambda \
+  --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole $P
+aws iam delete-role --role-name claimsense-mcp-lambda $P
+```
+
+Deleting the log group also deletes the audit records; export them first if
+they are needed as evidence.

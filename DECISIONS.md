@@ -417,3 +417,264 @@ Keeping retrieval, agent contracts, deterministic controls, and deployment infra
 - Local development and AWS deployment must preserve equivalent security and trust-boundary behavior.
 - Cloud deployment status must be distinguished from architectural intent; AWS/AgentCore access alone does not constitute completed deployment.
 - Changes to the agent framework or target cloud platform require architectural review if they affect agent contracts, trust boundaries, evaluation, security, or operational behavior.
+
+---
+
+## ADR-009 — JWT Authentication with Argon2 Demo Credentials
+
+**Date:** November 18, 2026  
+**Status:** Accepted
+
+### Context
+
+Milestone 4 requires authenticated access to the API and the MCP layer. The SoW
+prefers Cognito but allows a signed-JWT fallback (DEC-012). The instructor data
+defines five users and four CMS groups but no passwords, and the instructor must
+be able to run the project from a fresh clone without our secrets.
+
+### Decision
+
+- `POST /token` implements the OAuth2 password flow. Passwords are verified
+  against Argon2id hashes in a git-ignored credentials file created locally
+  with hidden prompts (`scripts/create_demo_credentials.py`). Unknown users and
+  wrong passwords are indistinguishable (same 401, equal timing).
+- Tokens are HS256 JWTs signed with `CLAIMSENSE_JWT_SECRET` (≥ 32 bytes), valid
+  for 30 minutes, with `sub`, `iss`, `iat`, `exp`, and Cognito-shaped
+  `cognito:groups` plus `group`.
+- Verification accepts only HS256 and requires signature, issuer, expiry and
+  the required claims. Missing, expired, forged or `alg: none` tokens return 401.
+- Group claims in the token are informational. The user's group is always
+  re-read from the instructor data.
+- The CLI requires a real user's token (`scripts/get_token.py`); there is no
+  service or superuser token.
+
+### Rationale
+
+A shared-secret JWT satisfies the DEC-012 fallback without external identity
+infrastructure, and Cognito-shaped claims keep a later move to Cognito a
+configuration change. Re-reading the group from trusted data means a validly
+signed token cannot raise its own privileges.
+
+### Consequences
+
+- Each environment needs its own JWT secret and demo credentials; none are committed.
+- Tests create temporary secrets and credentials, so CI needs no secrets.
+- Production requires Cognito or the client's identity provider.
+- Tested by: invalid-token cases, elevated-group tokens, tampered tokens, login tests.
+
+---
+
+## ADR-010 — Two-Layer RBAC from the Instructor Access Data
+
+**Date:** November 18, 2026  
+**Status:** Accepted
+
+### Context
+
+The SoW requires RBAC for the four CMS groups and a two-user test (AC-5). The
+instructor data already contains a per-claim access decision with a reason for
+every user.
+
+### Decision
+
+- Authorization runs in deterministic code before any MCP, RAG or agent call
+  (implements ADR-002).
+- Layer 1: the user's group must be a known CMS group with
+  `claims:recommend` (all four groups have it).
+- Layer 2: `claims[].access[user].allowed` must be exactly `true`.
+- Unknown users, groups, claims and missing rules are denied (fail closed).
+- Denials return a generic 403; the instructor's detailed reason is written to
+  the audit log only, so users do not learn colleagues' assignments.
+
+### Rationale
+
+Using the instructor's decisions as the source of truth avoids re-implementing
+assignment, fraud-score and escalation rules and keeps results consistent with
+the course data.
+
+### Consequences
+
+- RBAC changes come from the data, not code.
+- Tested by the AC-5 test and a 100-case matrix (5 users × 20 claims) through
+  the API, repeated as 200 calls inside the MCP server.
+
+---
+
+## ADR-011 — Independent JWT Verification and Audit at the MCP Boundary
+
+**Date:** November 20, 2026  
+**Status:** Accepted
+
+### Context
+
+The SoW describes the MCP layer as "the only path to client data: authn, authz,
+audit, typed tools", with the caller's own JWT forwarded and no shared
+superuser token (risk R3, DEC-013).
+
+### Decision
+
+- The API forwards the authenticated user's JWT through a per-request context
+  to the MCP client. Over stdio it travels in MCP request metadata
+  (`claimsense/access_token`); over HTTP in the `Authorization: Bearer` header,
+  and a different token in metadata is rejected. It is never a tool argument.
+- Every MCP tool verifies the JWT and claim access itself before reading data.
+- `get_policy` takes a `claim_id` and returns only the policy of a readable claim.
+- The MCP server writes exactly one audit record per call; the client writes none.
+- Errors use the contract envelope with generic messages and are returned, not
+  raised. The API maps MCP `UNAUTHENTICATED`/`FORBIDDEN` to 401/403.
+
+### Rationale
+
+Defense in depth: a bug or bypass in the API cannot expose claim data, because
+the MCP layer enforces the same rules with the real user's identity.
+
+### Consequences
+
+- The CLI and smoke test need a real user token.
+- Tested by direct MCP tests, the MCP RBAC matrix, an API-bypass test (MCP still
+  denies alice), JWT-leak tests and concurrent-request isolation tests.
+
+---
+
+## ADR-012 — Data Minimisation in AI Model Inputs
+
+**Date:** November 19, 2026  
+**Status:** Accepted
+
+### Context
+
+The Milestone 3 workflow placed full claim and policy records in agent prompts,
+including the holder's name, the assigned adjuster and the access map. The SoW
+states that model calls send claim data "with the holder name removed" and that
+the requesting user's identity is never sent to a model (DEC-005).
+
+### Decision
+
+- Before building prompts, the workflow removes `holder`, `assigned_adjuster`,
+  `access`, `holder_first`, `holder_last` and `documents[].uploaded_by`.
+- The holder's full, first and last name are replaced in document text with
+  `[POLICYHOLDER]` (case-insensitive, whole words).
+- The original records stay unchanged for RBAC, MCP, audit and business logic.
+- The requesting user's identity and JWT never enter prompts.
+
+### Consequences
+
+- Agent responsibilities and outputs are unchanged.
+- Other personal data in documents (witness names, VINs) still reaches the model;
+  name variants are not caught.
+- Tested by regression tests that inspect all four agent prompts.
+
+---
+
+## ADR-013 — MCP Server on AWS Lambda (Function URL + Web Adapter)
+
+**Date:** November 24, 2026  
+**Status:** Accepted (deployed and validated in the author's personal AWS account)
+
+### Context
+
+SoW deliverable D5 requires the MCP integration server on AWS Lambda with JWT
+verification, secrets in SSM SecureString and audit records in CloudWatch Logs.
+ADR-008 names Bedrock AgentCore as the target agent runtime. The IK lab account
+denies Lambda, and API Gateway and Cognito were denied in the reference lab.
+
+### Decision
+
+- The same MCP server code runs on Lambda over MCP Streamable HTTP (stateless,
+  JSON responses), packaged as a ZIP (Python 3.12, x86_64) with the AWS Lambda
+  Web Adapter layer.
+- A Function URL with `AuthType NONE` is used; every MCP tool requires a valid
+  user JWT (the DEC-012 in-function verification). A Host allowlist and browser
+  Origin rejection protect the endpoint.
+- The JWT secret is stored as an SSM SecureString and loaded at cold start;
+  start-up fails closed if it cannot be loaded. Audit records go to stdout and
+  CloudWatch Logs (90-day retention).
+- Reserved concurrency of 2 is mandatory: the deploy stops before creating the
+  public URL if it cannot be set and verified.
+- Only the MCP layer is deployed. The API, workflow, agents and RAG stay in the
+  development environment. This clarifies ADR-008 for the MCP layer; AgentCore
+  hosting of the agents is not implemented.
+
+### Rationale
+
+Lambda with a Function URL is the simplest service that satisfies D5 without
+API Gateway or Cognito. Reusing the same server and access code keeps local and
+cloud behaviour identical.
+
+### Consequences
+
+- Deployment is scripted, plan-by-default and repeatable (`aws/deploy_mcp_lambda.py`).
+- The first deployment stopped at the concurrency step on a new account's quota
+  of 10; after a quota increase it completed. AC-5 and AC-6 passed against the
+  deployed Lambda (evidence tokens were issued directly with the target secret
+  and the agents were mocked; see README).
+- Cost is about $0/month at capstone volumes; emergency stop is reserved
+  concurrency 0.
+- The deployer IAM policy allows writing inline policies on the execution role
+  (privilege-escalation path); it must be tightened with a permissions boundary
+  or an administrator-created role before use in the IK account.
+
+---
+
+## ADR-014 — AWS Account Portability with Deployment Targets
+
+**Date:** November 21, 2026  
+**Status:** Accepted
+
+### Context
+
+The deployment goes to the author's personal AWS account first and may move to
+the IK lab account later, ideally without code changes and without risk of
+deploying to the wrong account or reusing secrets.
+
+### Decision
+
+- A named target (`personal`, `ik`) selects the AWS CLI profile, region
+  (default `us-east-1`), optional pinned account ID (git-ignored settings file),
+  the target's own JWT secret (`CLAIMSENSE_JWT_SECRET_<TARGET>`) and demo
+  credentials file.
+- AWS calls use only the target's profile and region; credential variables in
+  the shell are removed so they cannot redirect a deployment.
+- Before any change: identity check, refusal of root credentials and of any
+  account other than the pinned one, and confirmation by typing the account's
+  last 4 digits.
+- A secret shared by two targets is refused; secrets are never copied between accounts.
+- Account IDs, role ARNs, URLs and parameter ARNs are discovered at run time,
+  never written in code. Evidence is stored per target and git-ignored.
+
+### Consequences
+
+- Moving to the IK account means signing in to its profile, creating its secret
+  and credentials, and deploying - no code changes.
+- The deployer policy uses wildcards rather than account IDs so it can be granted
+  in any account (subject to the ADR-013 IAM concern).
+
+---
+
+## ADR-015 — Structured Audit Logging and Observability Signals
+
+**Date:** November 19, 2026  
+**Status:** Accepted
+
+### Context
+
+The SoW asks two Week-4 questions: "who read what, and is it healthy", and
+requires every MCP call during the AC-5 test to be logged with user id,
+action, resource id and result (AC-6). Audit logs must hold ids, not content.
+
+### Decision
+
+- One JSON audit line per login, token failure, authorization decision,
+  workflow run and MCP call, with the SoW AuditRecord fields
+  (`timestamp, request_id, user_id, user_group, tool, resource_id, result,
+  reason, contract_version`).
+- One JSON request-metrics line per HTTP request (`status`, `duration_ms`) for
+  error rate and latency; workflow records include `duration_ms`.
+- Passwords, JWTs, secrets, query strings and claim contents are never logged.
+- `scripts/scan_logs.py` scans logs for holder names, VINs, claim text, JWTs,
+  hashes and keys without printing values.
+
+### Consequences
+
+- The same records go to a local file or to CloudWatch (stdout sink on Lambda).
+- CloudWatch dashboards, alarms and an incident drill remain Week-5 work.

@@ -1,0 +1,6 @@
+{
+  "profile": "claimsense-personal",
+  "region": "us-east-1",
+  "expected_account_id": null,
+  "credentials_file": "secrets/demo_credentials.personal.json"
+}

@@ -1,13 +1,54 @@
 
 import json
+import os
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlparse
 
 from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
+from mcp.client.stdio import get_default_environment, stdio_client
+from mcp.client.streamable_http import streamable_http_client
+from mcp.shared._httpx_utils import create_mcp_http_client
+
+from services.request_context import (
+    REQUEST_ID_META_KEY,
+    TOKEN_META_KEY,
+    current_access_token,
+    current_request_id,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# The MCP SDK starts the server with only HOME/PATH/SHELL/USER. The server
+# needs the JWT secret to verify tokens and the audit file location to write
+# its audit records. Nothing else from the environment is passed.
+SERVER_ENV_KEYS = ("CLAIMSENSE_JWT_SECRET", "CLAIMSENSE_ACCESS_AUDIT_FILE")
+
+
+def server_environment() -> dict:
+    env = get_default_environment()
+    env.update({key: os.environ[key] for key in SERVER_ENV_KEYS if os.environ.get(key)})
+    return env
+
+
+# Transport selection: stdio subprocess by default; MCP Streamable HTTP when
+# CLAIMSENSE_MCP_URL is set (e.g. http://127.0.0.1:8080/mcp or a Lambda URL).
+MCP_URL_ENV = "CLAIMSENSE_MCP_URL"
+_LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def mcp_url() -> str | None:
+    """The MCP HTTP endpoint, or None for stdio. Plain http is only allowed
+    for localhost, so a JWT is never sent unencrypted over a network."""
+    url = os.environ.get(MCP_URL_ENV)
+    if not url:
+        return None
+    parsed = urlparse(url)
+    if parsed.scheme == "https" or (parsed.scheme == "http" and parsed.hostname in _LOCAL_HOSTS):
+        return url
+    raise ValueError(f"{MCP_URL_ENV} must use https (plain http only for localhost).")
 
 
 def extract_result(result):
@@ -22,45 +63,134 @@ def extract_result(result):
     return data
 
 
+class MCPToolError(Exception):
+    """The MCP server refused or failed a call. Carries only the contract code."""
+
+    def __init__(self, code: str, request_id: str | None = None):
+        super().__init__(code)
+        self.code = code
+        self.request_id = request_id
+
+
+def raise_if_error_envelope(data) -> None:
+    """Fail closed on a contract error envelope ({"error": {"code": ...}}).
+
+    List results arrive wrapped as {"result": ...}, so the envelope may be nested.
+    """
+    payload = data.get("result", data) if isinstance(data, dict) else data
+    if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
+        error = payload["error"]
+        raise MCPToolError(str(error.get("code", "UNKNOWN")), error.get("request_id"))
+
+
+def request_meta(include_token: bool = True) -> dict | None:
+    """MCP request metadata: the caller's own JWT (stdio only) and the request ID.
+
+    Comes from services.request_context (set by the API or the CLI). There is
+    no fallback or service token: without a user JWT the server refuses.
+    Over HTTP the JWT travels in the Authorization header instead.
+    """
+    meta = {
+        TOKEN_META_KEY: current_access_token.get() if include_token else None,
+        REQUEST_ID_META_KEY: current_request_id.get(),
+    }
+    meta = {key: value for key, value in meta.items() if value}
+    return meta or None
+
+
+async def call_tool_checked(session, tool_name: str, arguments: dict):
+    """Call an MCP tool with the caller's JWT and raise MCPToolError if refused.
+
+    The MCP server authenticates, authorizes and audits every call (one audit
+    record per call, written by the server), so the client does not audit.
+    """
+    meta = request_meta(include_token=mcp_url() is None)
+    data = extract_result(await session.call_tool(tool_name, arguments, meta=meta))
+    raise_if_error_envelope(data)
+    return data
+
+
+def _find_mcp_tool_error(error: BaseException) -> MCPToolError | None:
+    """Return the MCPToolError inside an exception (group), if any."""
+    if isinstance(error, MCPToolError):
+        return error
+    if isinstance(error, BaseExceptionGroup):
+        for inner in error.exceptions:
+            found = _find_mcp_tool_error(inner)
+            if found is not None:
+                return found
+    return None
+
+
 async def get_claim_data(claim_id: str):
-    """Retrieve a claim, its policy, and documents via MCP."""
+    """Retrieve a claim, its policy, and documents via MCP.
+
+    Raises MCPToolError (unwrapped from the transport's task group) when the
+    MCP server refuses a call.
+    """
+    try:
+        return await _get_claim_data(claim_id)
+    except BaseExceptionGroup as group:
+        mcp_error = _find_mcp_tool_error(group)
+        if mcp_error is not None:
+            raise mcp_error from None
+        raise
+
+
+@asynccontextmanager
+async def open_session():
+    """Open an initialized MCP client session on the configured transport."""
+    url = mcp_url()
+    if url:
+        token = current_access_token.get()
+        headers = {"Authorization": f"Bearer {token}"} if token else None
+        async with create_mcp_http_client(headers=headers) as http_client:
+            async with streamable_http_client(url, http_client=http_client) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    yield session
+        return
 
     server_params = StdioServerParameters(
         command=sys.executable,
         args=[str(ROOT / "mcp_server" / "server.py")],
         cwd=str(ROOT),
+        env=server_environment(),
     )
-
     async with stdio_client(server_params) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
+            yield session
 
-            # Retrieve the claim
-            claim_result = await session.call_tool(
-                "get_claim",
-                {"claim_id": claim_id},
-            )
-            claim = extract_result(claim_result)
 
-            # Retrieve the associated policy
-            policy_result = await session.call_tool(
-                "get_policy",
-                {"policy_id": claim["policy_id"]},
-            )
-            policy = extract_result(policy_result)
+async def _get_claim_data(claim_id: str):
+    async with open_session() as session:
+        # Retrieve the claim
+        claim = await call_tool_checked(
+            session,
+            "get_claim",
+            {"claim_id": claim_id},
+        )
 
-            # Retrieve supporting documents
-            documents_result = await session.call_tool(
-                "get_documents",
-                {"claim_id": claim_id},
-            )
-            documents = extract_result(documents_result)
+        # Retrieve the associated policy (authorized through the claim, DEC-013)
+        policy = await call_tool_checked(
+            session,
+            "get_policy",
+            {"claim_id": claim_id},
+        )
 
-            if isinstance(documents, dict):
-                documents = documents.get("result", [])
+        # Retrieve supporting documents
+        documents = await call_tool_checked(
+            session,
+            "get_documents",
+            {"claim_id": claim_id},
+        )
 
-            return {
-                "claim": claim,
-                "policy": policy,
-                "documents": documents,
-            }
+        if isinstance(documents, dict):
+            documents = documents.get("result", [])
+
+        return {
+            "claim": claim,
+            "policy": policy,
+            "documents": documents,
+        }

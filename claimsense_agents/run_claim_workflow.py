@@ -17,6 +17,7 @@ from claimsense_agents.fraud_siu_agent import fraud_siu_agent
 from claimsense_agents.final_recommendation_agent import final_recommendation_agent
 
 from services.audit_logger import log_claim_decision
+from services.model_input import claim_for_model, policy_for_model, redact_holder_names
 
 load_dotenv()
 
@@ -99,6 +100,7 @@ def run_claim_workflow(claim_id):
         f"CONTENT:\n{doc['content']}"
         for doc in documents
     )
+    document_text = redact_holder_names(document_text, claim, policy)
 
     result = Runner.run_sync(
         document_reader_agent,
@@ -178,15 +180,19 @@ def run_claim_workflow(claim_id):
         for match in matches
     )
 
+    # Filtered copies for AI models; `claim`/`policy` stay intact for business logic.
+    model_claim = claim_for_model(claim)
+    model_policy = policy_for_model(policy)
+
     agent_input = f"""
 Claim facts:
-{json.dumps(claim, indent=2)}
+{json.dumps(model_claim, indent=2)}
 
 Extracted document facts:
 {extracted.model_dump_json(indent=2)}
 
 Authoritative policy facts:
-{json.dumps(policy, indent=2)}
+{json.dumps(model_policy, indent=2)}
 
 Deterministic policy eligibility:
 {json.dumps(eligibility, indent=2)}
@@ -219,7 +225,7 @@ Do not approve or deny the claim; a licensed adjuster makes the final decision.
     # 10. Run Fraud/SIU Agent
     fraud_input = f"""
     Claim facts:
-    {json.dumps(claim, indent=2)}
+    {json.dumps(model_claim, indent=2)}
 
     Extracted document facts:
     {extracted.model_dump_json(indent=2)}
@@ -315,7 +321,52 @@ def run_claim_workflow(claim_id):
     log_claim_decision(result)
     return result
 
-if __name__ == "__main__":
-    result = run_claim_workflow("CLM-2024-1800")
+def cli_main(argv=None) -> int:
+    """CLI entry point (Milestone 4): requires a real user's JWT.
+
+    Usage:
+        export CLAIMSENSE_ACCESS_TOKEN=$(python scripts/get_token.py bob)
+        python -m claimsense_agents.run_claim_workflow [CLAIM_ID]
+
+    The token is forwarded to the MCP server, which verifies it and enforces
+    claim-level RBAC. There is no bypass and no shared service token.
+    """
+    import os
+    import sys
+    import uuid
+
+    from mcp_client.client import MCPToolError
+    from services.request_context import request_context
+
+    argv = sys.argv[1:] if argv is None else argv
+    claim_id = argv[0] if argv else "CLM-2024-1800"
+    token = os.environ.get("CLAIMSENSE_ACCESS_TOKEN")
+
+    if not token:
+        print(
+            "CLAIMSENSE_ACCESS_TOKEN is not set. Get a token for a real user first:\n"
+            "  export CLAIMSENSE_ACCESS_TOKEN=$(python scripts/get_token.py <username>)",
+            file=sys.stderr,
+        )
+        return 2
+
+    try:
+        with request_context(None, uuid.uuid4().hex, access_token=token):
+            result = run_claim_workflow(claim_id)
+    except MCPToolError as error:
+        messages = {
+            "UNAUTHENTICATED": "Authentication failed: the token is missing, invalid or expired.",
+            "FORBIDDEN": f"Access denied: you are not authorized for claim {claim_id}.",
+        }
+        print(messages.get(error.code, "Claim data could not be retrieved."), file=sys.stderr)
+        return 1
+
     print("\nCENTRAL COORDINATOR RESULT")
     print(json.dumps(result, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+
+    sys.exit(cli_main())

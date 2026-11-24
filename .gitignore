@@ -220,3 +220,12 @@ __marimo__/
 # ChromaDB local vector database
 chroma_db/
 logs/
+
+# Milestone 4 demo credentials (password hashes) - never commit
+secrets/
+
+# AWS deployment evidence (contains masked account details) - review before sharing
+aws/evidence/
+# Per-account deployment targets (may contain account IDs); only the example is shared
+aws/target_settings/*.json
+!aws/target_settings/example.json

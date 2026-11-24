@@ -1,75 +1,71 @@
+"""MCP smoke test (also the Docker CMD).
+
+Lists the MCP tools and fetches one claim, its policy and documents through
+the authenticated MCP tools, as a real user.
+
+Usage:
+    export CLAIMSENSE_ACCESS_TOKEN=$(python scripts/get_token.py bob)
+    python -m mcp_client.test_client [CLAIM_ID]
+
+Exit codes: 0 success, 1 MCP refused the call, 2 no token provided.
+"""
+
 import asyncio
-import json
+import os
 import sys
-from pathlib import Path
+import uuid
 
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
+from mcp_client.client import (
+    MCPToolError,
+    _find_mcp_tool_error,
+    call_tool_checked,
+    open_session,
+)
+from services.request_context import request_context
 
-ROOT = Path(__file__).resolve().parents[1]
 
-async def main():
-    server_params = StdioServerParameters(
-        command=sys.executable,
-        args=[str(ROOT / "mcp_server" / "server.py")],
-        cwd=str(ROOT),
-    )
+async def main(claim_id: str):
+    # stdio subprocess by default; MCP Streamable HTTP when CLAIMSENSE_MCP_URL is set.
+    async with open_session() as session:
+        tools = await session.list_tools()
+        print("Available MCP tools:")
+        for tool in tools.tools:
+            print("-", tool.name)
 
-    async with stdio_client(server_params) as (read, write):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
+        claim = await call_tool_checked(session, "get_claim", {"claim_id": claim_id})
+        print("\nClaim ID:", claim.get("claim_id"))
 
-            tools = await session.list_tools()
-            print("Available MCP tools:")
-            for tool in tools.tools:
-                print("-", tool.name)
+        # Policy access is authorized through the claim (DEC-013).
+        policy = await call_tool_checked(session, "get_policy", {"claim_id": claim_id})
+        print("Policy ID:", policy.get("policy_id"))
 
-            claim_result = await session.call_tool(
-                "get_claim",
-                {"claim_id": "CLM-2024-1800"},
-            )
+        documents = await call_tool_checked(session, "get_documents", {"claim_id": claim_id})
+        # MCP may wrap list results in a structured dictionary.
+        if isinstance(documents, dict):
+            documents = documents.get("result", [])
+        print("Documents retrieved:", len(documents))
 
-            if claim_result.is_error:
-                raise RuntimeError("get_claim failed")
 
-            claim = claim_result.structured_content
-            if claim is None:
-                claim = json.loads(claim_result.content[0].text)
+def run(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    claim_id = argv[0] if argv else "CLM-2024-1800"
+    token = os.environ.get("CLAIMSENSE_ACCESS_TOKEN")
+    if not token:
+        print("CLAIMSENSE_ACCESS_TOKEN is not set. Get one with: "
+              "python scripts/get_token.py <username>", file=sys.stderr)
+        return 2
 
-            print("\nClaim ID:", claim.get("claim_id"))
-
-            policy_result = await session.call_tool(
-                "get_policy",
-                {"policy_id": claim["policy_id"]},
-            )
-
-            if policy_result.is_error:
-                raise RuntimeError("get_policy failed")
-
-            policy = policy_result.structured_content
-            if policy is None:
-                policy = json.loads(policy_result.content[0].text)
-
-            print("Policy ID:", policy.get("policy_id"))
-
-            documents_result = await session.call_tool(
-                "get_documents",
-                {"claim_id": "CLM-2024-1800"},
-            )
-
-            if documents_result.is_error:
-                raise RuntimeError("get_documents failed")
-
-            documents = documents_result.structured_content
-            if documents is None:
-                documents = json.loads(documents_result.content[0].text)
-
-            # MCP may wrap list results in a structured dictionary.
-            if isinstance(documents, dict):
-                documents = documents.get("result", [])
-
-            print("Documents retrieved:", len(documents))
+    try:
+        with request_context(None, uuid.uuid4().hex, access_token=token):
+            asyncio.run(main(claim_id))
+    except (MCPToolError, BaseExceptionGroup) as error:  # may arrive inside an ExceptionGroup
+        found = _find_mcp_tool_error(error)
+        if found is None:
+            raise
+        print(f"MCP refused the call: {found.code}", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    sys.exit(run())
