@@ -1,6 +1,7 @@
 
 import json
 import os
+import re
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -126,15 +127,68 @@ async def get_claim_data(claim_id: str):
     """Retrieve a claim, its policy, and documents via MCP.
 
     Raises MCPToolError (unwrapped from the transport's task group) when the
-    MCP server refuses a call.
+    MCP server refuses a call, and MCPContractError when the server does not
+    speak the supported contract version (fail closed, Step 5.3E).
     """
     try:
-        return await _get_claim_data(claim_id)
+        raw = await _get_claim_data(claim_id)
     except BaseExceptionGroup as group:
         mcp_error = _find_mcp_tool_error(group)
         if mcp_error is not None:
             raise mcp_error from None
         raise
+    return check_contract(raw["claim"], raw["policy"], raw["documents"])
+
+
+# --- Contract compatibility (SoW contract §6; Step 5.3E, gap G-03) -----------
+# This client requires contract major version 2. An outdated server (e.g. a
+# Lambda deployed before the change) would silently hand pending OCR text,
+# file-name document ids and personal data to the workflow, so any mismatch
+# stops the request instead.
+
+SUPPORTED_CONTRACT_MAJOR = "claimsense-mcp-2."
+OCR_STATUSES = frozenset({"Completed", "Pending", "Failed"})
+DOCUMENT_ID_PATTERN = re.compile(r"^DOC-\d{5}$")
+# Fields a v2 server never returns (DEC-013 and contract §1 minimum data).
+WITHHELD_CLAIM_FIELDS = frozenset({"holder", "access", "assigned_adjuster", "documents"})
+WITHHELD_POLICY_FIELDS = frozenset({"holder_first", "holder_last"})
+WITHHELD_DOCUMENT_FIELDS = frozenset({"uploaded_by"})
+
+
+class MCPContractError(RuntimeError):
+    """The MCP server's responses do not match the supported contract version.
+    The message names the problem only; it never contains response data."""
+
+
+def check_contract(claim, policy, documents) -> dict:
+    """Validate the three tool responses against contract v2; return the
+    workflow's input {claim, policy, documents, contract_version}."""
+    if not isinstance(documents, dict) or "contract_version" not in documents:
+        raise MCPContractError("MCP server did not report a contract version (outdated server?)")
+    version = documents.get("contract_version")
+    if not isinstance(version, str) or not version.startswith(SUPPORTED_CONTRACT_MAJOR):
+        raise MCPContractError(f"Unsupported MCP contract version {version!r}; "
+                               f"this client requires {SUPPORTED_CONTRACT_MAJOR}x")
+    if not isinstance(claim, dict) or not isinstance(policy, dict):
+        raise MCPContractError("Claim or policy response is not an object")
+    if WITHHELD_CLAIM_FIELDS & set(claim) or WITHHELD_POLICY_FIELDS & set(policy):
+        raise MCPContractError("MCP server returned fields the contract withholds")
+    items = documents.get("documents")
+    if not isinstance(items, list) or documents.get("count") != len(items):
+        raise MCPContractError("Document response is malformed")
+    for doc in items:
+        if not isinstance(doc, dict) or not DOCUMENT_ID_PATTERN.fullmatch(str(doc.get("document_id"))):
+            raise MCPContractError("Document id does not follow the contract (DOC-ddddd)")
+        if doc.get("ocr_status") not in OCR_STATUSES:
+            raise MCPContractError("Document has no valid ocr_status")
+        if WITHHELD_DOCUMENT_FIELDS & set(doc):
+            raise MCPContractError("MCP server returned fields the contract withholds")
+        has_text = doc.get("content") is not None
+        if has_text and doc["ocr_status"] != "Completed":
+            raise MCPContractError("MCP server returned OCR text for a document that is not Completed")
+        if doc.get("ocr_text_available") is not has_text:
+            raise MCPContractError("ocr_text_available does not match the returned text")
+    return {"claim": claim, "policy": policy, "documents": items, "contract_version": version}
 
 
 @asynccontextmanager
@@ -185,9 +239,6 @@ async def _get_claim_data(claim_id: str):
             "get_documents",
             {"claim_id": claim_id},
         )
-
-        if isinstance(documents, dict):
-            documents = documents.get("result", [])
 
         return {
             "claim": claim,

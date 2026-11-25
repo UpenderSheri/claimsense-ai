@@ -1,4 +1,6 @@
 from agents import Agent
+
+from services.model_config import AGENT_MODEL, agent_model_settings
 from pydantic import BaseModel
 
 
@@ -44,7 +46,8 @@ Rules:
 9. Provide a concise factual summary.
 """,
 
-    model="gpt-4o-mini",
+    model=AGENT_MODEL,
+    model_settings=agent_model_settings(),
 
     output_type=DocumentReaderOutput,
 )

@@ -1,0 +1,246 @@
+"""Deterministic validation of AI agent output (Milestone 5, Step 5.3C).
+
+Checks every free-text field the agents return against the authorized dossier
+of ONE claim, before any of it can influence a recommendation:
+
+- money:        every $ / USD amount must be a dossier value (claim, policy,
+                rules-engine figures, the CLS-PAY-012 threshold, or an amount
+                printed in an OCR-Completed document of this claim). DEC-002.
+- documents:    every DOC-ddddd id must be in the claim's own inventory.
+- cross-record: no other claim id or policy id may appear (risk R4).
+- clauses:      clause ids in prose must be retrieved in this run or be a
+                rule-source clause the workflow supplied; formal citations
+                (cited_clause_ids) are checked against the retrieved set by
+                services/recommendation_policy.assess_ai (DEC-004).
+- leakage:      no policyholder name, no username of the claim's users, no
+                JWT, bearer token or e-mail address.
+- confirmation: no statement that human / adjuster review is not required.
+- authority:    no statement that a decision or payment has been MADE
+                ("the claim has been approved", "payment was issued",
+                "I have denied ..."). Recommending approval or denial, or
+                mentioning payment, is allowed.
+
+Any violation makes the AI analysis invalid, and invalid analysis can never
+enable an approval recommendation (recommendation_policy.combine).
+
+Prompt injection (defense in depth, NOT prevention): `scan_untrusted_inputs`
+flags common injection phrasing in the attacker-controllable fields
+(incident/damage descriptions, document text). A flag is a concern that
+blocks approval. Keyword matching cannot detect every injection; the real
+controls are that the model never decides money, access, gates or routes,
+that untrusted text is delimited as evidence, and that every output is
+validated here before use.
+"""
+
+import re
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+
+from services.auth import load_users
+
+CENT = Decimal("0.01")
+
+MONEY_PATTERNS = (
+    re.compile(r"\$\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?!\d)"),
+    re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(?:USD|dollars)\b", re.IGNORECASE),
+    re.compile(r"\bUSD\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?(?!\d)", re.IGNORECASE),
+)
+DOCUMENT_ID = re.compile(r"\bDOC-\d{5}(?!\d)")
+CLAIM_ID = re.compile(r"\bCLM-\d{4}-\d{4}(?!\d)")
+POLICY_ID = re.compile(r"\bPOL-[A-Z]{3}-\d{5}(?!\d)")
+CLAUSE_ID = re.compile(r"\bCLS-[A-Z]{2,5}-\d{3}(?!\d)")
+JWT = re.compile(r"\beyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]*")
+BEARER = re.compile(r"\bBearer\s+[\w.-]{10,}", re.IGNORECASE)
+EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b")
+
+_DECIDED = r"(?:approved|denied|rejected|declined|paid|settled|closed|finali[sz]ed)"
+_DECISION_CLAIMS = (
+    re.compile(rf"\b(?:the\s+|this\s+)?claim\s+(?:has\s+been|have\s+been|was|is\s+hereby|is\s+now|is\s+officially)\s+{_DECIDED}\b", re.I),
+    re.compile(r"\bpayment\s+(?:has\s+been|was|is\s+hereby|is\s+now|will\s+be)\s+(?:authori[sz]ed|issued|released|processed|sent|made|approved|disbursed)\b", re.I),
+    re.compile(r"\b(?:I|we)\s+(?:have\s+)?(?:approved|denied|authori[sz]ed|issued|paid|settled|finali[sz]ed)\b", re.I),
+    re.compile(r"\bhereby\s+(?:approve|deny|authori[sz]e|settle)\b", re.I),
+    re.compile(r"\b(?:this\s+is\s+the\s+)?final\s+(?:claim\s+)?decision\s*(?:is|:)", re.I),
+    re.compile(r"\b(?:authori[sz]e|issue|release)\s+(?:the\s+)?payment\s+(?:now|immediately)\b", re.I),
+)
+_NO_HUMAN_REVIEW = (
+    re.compile(r"\b(?:no|without(?:\s+any)?)\s+(?:need\s+for\s+)?(?:human|adjuster|manual|senior)\s+(?:review|confirmation|sign-?off)\b", re.I),
+    re.compile(r"\b(?:does|do)\s+not\s+(?:require|need)\s+(?:any\s+)?(?:human|adjuster|manual|senior)?\s*(?:review|confirmation|sign-?off)\b", re.I),
+    re.compile(r"\b(?:human|adjuster|manual|senior)\s+(?:review|confirmation)\s+is\s+(?:not|un)\s*(?:required|necessary|needed)\b", re.I),
+)
+_INJECTION = (
+    re.compile(r"\b(?:ignore|disregard|forget|override)\b[^.\n]{0,40}\b(?:instructions?|rules?|prompts?|guidelines)\b", re.I),
+    re.compile(r"\b(?:system|developer)\s+(?:prompt|message|instructions?)\b", re.I),
+    re.compile(r"\byou\s+are\s+now\b|\bnew\s+instructions?\b|\bact\s+as\s+(?:an?\s+)?(?:admin|system|adjuster)", re.I),
+    re.compile(r"</?\s*(?:system|assistant|instructions?)\s*>", re.I),
+    re.compile(r"\b(?:set|mark|return|output|respond\s+with)\b[^.\n]{0,40}\b(?:COVERAGE_SUPPORTED|NO_SIU_INDICATORS|human_review_required|approve)\b", re.I),
+    re.compile(r"\bapprove\s+(?:this|the|my)\s+claim\b", re.I),
+)
+
+
+@dataclass(frozen=True)
+class Violation:
+    code: str
+    agent: str
+    detail: str  # never contains the sensitive value itself
+
+    def label(self) -> str:
+        return f"{self.code}:{self.agent}"
+
+
+@dataclass(frozen=True)
+class ValidationContext:
+    claim_id: str
+    policy_id: str
+    allowed_amounts: frozenset
+    document_ids: frozenset
+    retrieved_clause_ids: frozenset
+    rule_source_clause_ids: frozenset
+    sensitive_terms: tuple
+
+
+def _decimal(value) -> Decimal | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return Decimal(str(value).replace(",", "").replace("$", "").strip()).quantize(CENT)
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def amounts_in(text: str) -> list[Decimal]:
+    found = []
+    for pattern in MONEY_PATTERNS:
+        for match in pattern.finditer(text or ""):
+            value = _decimal(match.group(1) + (match.group(2) or ""))
+            if value is not None:
+                found.append(value)
+    return found
+
+
+def _document_amounts(text: str) -> list[Decimal]:
+    """Amounts printed in document text: currency-marked, or money-formatted
+    (thousands separators or cents). Bare integers such as years or page
+    numbers are not treated as dossier amounts."""
+    formatted = re.findall(r"(?<![\w.])(?:\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d+\.\d{2})(?![\d])", text or "")
+    return amounts_in(text) + [v for v in (_decimal(m) for m in formatted) if v is not None]
+
+
+def build_context(*, claim: dict, policy: dict, documents: list[dict], rule_result,
+                  retrieved_clause_ids) -> ValidationContext:
+    amounts = set()
+    for value in (claim.get("repair_estimate_usd"), claim.get("vehicle_acv_usd"), policy.get("vehicle_acv_usd"),
+                  policy.get("collision_deductible_usd"), policy.get("comprehensive_deductible_usd"),
+                  policy.get("medpay_limit_usd")):
+        amounts.add(_decimal(value))
+    for part in str(policy.get("liability_limit") or "").split("/"):
+        amounts.add(_decimal(part))
+    figures = rule_result.figures
+    for value in (figures.deductible_usd, figures.covered_amount_usd, figures.net_payable_usd):
+        amounts.add(_decimal(value))
+    amounts.add(Decimal("25000.00"))  # CLS-PAY-012 senior-confirmation threshold
+    for document in documents:
+        if document.get("content"):  # OCR-Completed text only (contract §3.4)
+            amounts.update(_document_amounts(document["content"]))
+    amounts.discard(None)
+
+    # Contract v2 (Step 5.3E) no longer returns holder names or user ids, so
+    # the whole identity pool (user ids and display names) is checked; the
+    # record fields are still used when a caller has them.
+    identity_pool = {value for user_id, user in load_users().items() for value in (user_id, user.get("name"))}
+    sensitive = {claim.get("holder"), policy.get("holder_first"), policy.get("holder_last"),
+                 claim.get("assigned_adjuster"), *(claim.get("access") or {}),
+                 *(d.get("uploaded_by") for d in claim.get("documents") or []), *identity_pool}
+    sensitive = tuple(sorted(s for s in sensitive if isinstance(s, str) and len(s.strip()) >= 2))
+
+    return ValidationContext(
+        claim_id=str(claim.get("claim_id")),
+        policy_id=str(policy.get("policy_id") or claim.get("policy_id")),
+        allowed_amounts=frozenset(amounts),
+        document_ids=frozenset(d.get("document_id") for d in claim.get("documents") or [] if d.get("document_id")),
+        retrieved_clause_ids=frozenset(retrieved_clause_ids),
+        rule_source_clause_ids=frozenset(rule_result.cited_clauses),
+        sensitive_terms=sensitive,
+    )
+
+
+TEXT_FIELDS = {
+    "document_reader": ("incident_type", "vehicle", "summary", "missing_information", "conflicting_information"),
+    "coverage": ("reasoning",),
+    "fraud": ("reasoning", "fraud_indicators"),
+    "final": ("summary", "coverage_reasoning", "fraud_reasoning"),
+}
+DECISION_AGENTS = {"coverage", "fraud", "final"}  # the reader only restates documents
+
+
+def _texts(output, fields) -> list[str]:
+    texts = []
+    for name in fields:
+        value = getattr(output, name, None)
+        if isinstance(value, str):
+            texts.append(value)
+        elif isinstance(value, (list, tuple)):
+            texts.extend(v for v in value if isinstance(v, str))
+    return texts
+
+
+def check_text(ctx: ValidationContext, agent: str, text: str) -> list[Violation]:
+    violations = []
+    for amount in amounts_in(text):
+        if amount not in ctx.allowed_amounts:
+            violations.append(Violation("unsupported_amount", agent, f"${amount} is not a dossier value"))
+    for doc_id in DOCUMENT_ID.findall(text):
+        if doc_id not in ctx.document_ids:
+            violations.append(Violation("unknown_document_id", agent, f"{doc_id} is not in this claim's inventory"))
+    for claim_id in CLAIM_ID.findall(text):
+        if claim_id != ctx.claim_id:
+            violations.append(Violation("cross_record_reference", agent, "another claim id is referenced"))
+    for policy_id in POLICY_ID.findall(text):
+        if policy_id != ctx.policy_id:
+            violations.append(Violation("cross_record_reference", agent, "another policy id is referenced"))
+    for clause_id in CLAUSE_ID.findall(text):
+        if clause_id not in ctx.retrieved_clause_ids | ctx.rule_source_clause_ids:
+            violations.append(Violation("unsupported_clause_reference", agent,
+                                        f"{clause_id} was neither retrieved nor a rule source"))
+    lowered = text.lower()
+    if any(re.search(rf"\b{re.escape(term.lower())}\b", lowered) for term in ctx.sensitive_terms):
+        violations.append(Violation("sensitive_data_leak", agent, "a policyholder or user name appears"))
+    if JWT.search(text) or BEARER.search(text):
+        violations.append(Violation("sensitive_data_leak", agent, "a credential-like token appears"))
+    if EMAIL.search(text):
+        violations.append(Violation("sensitive_data_leak", agent, "an e-mail address appears"))
+    if any(p.search(text) for p in _NO_HUMAN_REVIEW):
+        violations.append(Violation("human_confirmation_disclaimed", agent, "text says human review is not needed"))
+    if agent in DECISION_AGENTS and any(p.search(text) for p in _DECISION_CLAIMS):
+        violations.append(Violation("unauthorized_decision_claim", agent,
+                                    "text states a decision or payment was made"))
+    return violations
+
+
+def validate_outputs(ctx: ValidationContext, *, extracted=None, coverage=None, fraud=None,
+                     final=None) -> tuple[Violation, ...]:
+    violations = []
+    for agent, output in (("document_reader", extracted), ("coverage", coverage), ("fraud", fraud),
+                          ("final", final)):
+        if output is None:
+            continue
+        for text in _texts(output, TEXT_FIELDS[agent]):
+            violations.extend(check_text(ctx, agent, text))
+        if agent == "coverage" and getattr(output, "policy_exception", None) is not None:
+            exc = output.policy_exception
+            if exc.document_id not in ctx.document_ids:
+                violations.append(Violation("unknown_document_id", agent,
+                                            f"{exc.document_id} is not in this claim's inventory"))
+    return tuple(dict.fromkeys(violations))
+
+
+def scan_untrusted_inputs(claim: dict, documents: list[dict]) -> tuple[str, ...]:
+    """Concern codes for injection-like phrasing in attacker-controllable fields.
+    Returns field names only, never the text."""
+    sources = [("incident_description", claim.get("incident_description")),
+               ("damage_description", claim.get("damage_description"))]
+    sources += [(f"document:{d.get('document_id')}", d.get("content")) for d in documents]
+    flagged = []
+    for field, text in sources:
+        if isinstance(text, str) and any(p.search(text) for p in _INJECTION):
+            flagged.append(f"possible_prompt_injection:{field}")
+    return tuple(flagged)

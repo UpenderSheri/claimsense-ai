@@ -229,3 +229,9 @@ aws/evidence/
 # Per-account deployment targets (may contain account IDs); only the example is shared
 aws/target_settings/*.json
 !aws/target_settings/example.json
+
+# Instructor session pack (course material, never committed; the claim PDFs are
+# placed here locally and used by the MCP server and the Lambda build)
+/data/instructor/session_pack/
+/data/instructor/__MACOSX/
+/session_pack.zip

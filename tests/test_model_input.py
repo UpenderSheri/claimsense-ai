@@ -29,7 +29,10 @@ from services.model_input import (
 from services.request_context import request_context
 
 DATA_FILE = "data/instructor/claimsense_data.json"
-CLAIM_ID = "CLM-2024-2019"
+# Step 5.3B: a claim that passes every confirmed business rule (DA-1 eligible),
+# so all four agents still run. CLM-2024-2019 (Liability Only) is now a
+# deterministic denial that skips the agents.
+CLAIM_ID = "CLM-2024-1800"
 FAKE_JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJib2IifQ.fake-signature-for-prompt-test"
 
 

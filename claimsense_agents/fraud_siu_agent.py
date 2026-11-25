@@ -1,6 +1,8 @@
 from typing import Literal
 
 from agents import Agent
+
+from services.model_config import AGENT_MODEL, agent_model_settings
 from pydantic import BaseModel, Field
 
 
@@ -22,7 +24,8 @@ class FraudSIUOutput(BaseModel):
 
 fraud_siu_agent = Agent(
     name="ClaimSense Fraud SIU Agent",
-    model="gpt-4o-mini",
+    model=AGENT_MODEL,
+    model_settings=agent_model_settings(),
     instructions="""
 You are an insurance claims fraud-indicator analysis assistant.
 

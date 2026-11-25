@@ -60,6 +60,7 @@ APP_FILES = [
     "services/rbac.py",
     "services/access_audit.py",
     "services/request_context.py",
+    "services/model_input.py",  # server-side holder-name redaction (Step 5.3E)
     "data/instructor/claimsense_data.json",
 ]
 DOCUMENTS_DIR = "data/instructor/session_pack/synthetic_documents/claims"
@@ -274,7 +275,8 @@ def smoke_test(zip_path: Path, python: str) -> dict:
             anonymous = tool_payload(call("tools/call", claim_args)[1])
             docs = tool_payload(call("tools/call", {"name": "get_documents",
                                                     "arguments": {"claim_id": "CLM-2024-2019"}}, bob)[1])
-            docs = docs.get("result", docs) if isinstance(docs, dict) else docs
+            docs_version = docs.get("contract_version") if isinstance(docs, dict) else None
+            docs = docs.get("documents", docs) if isinstance(docs, dict) else docs
         finally:
             proc.terminate()
             try:
@@ -292,6 +294,7 @@ def smoke_test(zip_path: Path, python: str) -> dict:
             "tools": tools,
             "bob_get_claim": bob_claim.get("claim_id") or bob_claim.get("error", {}).get("code"),
             "bob_documents": len(docs) if isinstance(docs, list) else docs,
+            "documents_contract_version": docs_version,
             "alice_get_claim": alice_claim.get("error", {}).get("code"),
             "no_token_get_claim": anonymous.get("error", {}).get("code"),
             "audit_records_on_stdout": len(audit_lines),

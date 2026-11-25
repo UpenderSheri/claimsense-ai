@@ -2,6 +2,8 @@ from openai import OpenAI
 import chromadb
 from dotenv import load_dotenv
 
+from services.model_config import EMBEDDING_MODEL
+
 # Load API key from .env
 load_dotenv()
 
@@ -26,7 +28,7 @@ def search_policy(
     )
 
     response = client.embeddings.create(
-        model="text-embedding-3-small",
+        model=EMBEDDING_MODEL,
         input=query
     )
 

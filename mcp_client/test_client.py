@@ -40,10 +40,9 @@ async def main(claim_id: str):
         print("Policy ID:", policy.get("policy_id"))
 
         documents = await call_tool_checked(session, "get_documents", {"claim_id": claim_id})
-        # MCP may wrap list results in a structured dictionary.
-        if isinstance(documents, dict):
-            documents = documents.get("result", [])
-        print("Documents retrieved:", len(documents))
+        # Contract v2 envelope: {contract_version, claim_id, documents, count}.
+        print("Contract version:", documents.get("contract_version"))
+        print("Documents retrieved:", documents.get("count"))
 
 
 def run(argv=None) -> int:

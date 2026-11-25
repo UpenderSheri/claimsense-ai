@@ -2,6 +2,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 from agents import Agent
 
+from services.model_config import AGENT_MODEL, agent_model_settings
+
 
 class FinalRecommendationOutput(BaseModel):
     recommendation: Literal[
@@ -20,7 +22,8 @@ class FinalRecommendationOutput(BaseModel):
 
 final_recommendation_agent = Agent(
     name="ClaimSense Final Recommendation Agent",
-    model="gpt-4o-mini",
+    model=AGENT_MODEL,
+    model_settings=agent_model_settings(),
     instructions="""
 You are the final recommendation agent for an insurance claims
 decision-support system.

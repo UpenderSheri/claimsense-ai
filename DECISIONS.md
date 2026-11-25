@@ -678,3 +678,150 @@ action, resource id and result (AC-6). Audit logs must hold ids, not content.
 
 - The same records go to a local file or to CloudWatch (stdout sink on Lambda).
 - CloudWatch dashboards, alarms and an incident drill remain Week-5 work.
+---
+
+## ADR-016 — First-Pass Approval Band Unresolved; Interim Design Assumption DA-1
+
+**Date:** November 25, 2026\
+**Status:** Accepted as an interim project decision. **Not** an instructor
+requirement; to be replaced when the label owner defines the band.
+
+### Context
+
+SoW DEC-009 (accepted 2026-10-06, Bob Reyes) sets the gate order: fraud →
+coverage → total loss → injury → documentation → **"First-pass band → approve.
+Everything else → flag_review."** The first-pass band is not defined anywhere
+in the SoW, its appendices or the policy manual (unresolved item **U-1**). No
+monetary, fraud-score or total-loss band may be invented.
+
+The deterministic engine (`services/business_rules.py`) therefore cannot
+recommend `approve` on its own. Three Week 1 cases are labelled `approve`
+(W1-A01, W1-A03, W1-A04; W1-A02 and W1-A05 are not in the session pack).
+
+### Decision (DA-1)
+
+- A claim that passes every confirmed DEC-009 gate (fraud, coverage, total
+  loss, injury, documentation) with valid inputs is marked
+  `eligible_for_approval`. The engine's own outcome stays `flag_review`
+  (`gate_fired = first_pass_band_unresolved`).
+- The workflow may turn eligibility into an `approve` **recommendation** only
+  when the AI analysis completed, every output passed deterministic
+  validation, the incident date was confirmed by the documents, and no agent
+  raised any concern (`services/recommendation_policy.combine`).
+- Model failure, missing evidence, invalid output, an injection flag or any
+  concern gives `flag_review`. Mandatory routes and denials are never changed
+  by DA-1.
+- `approve` is never an approval or a payment: a licensed adjuster confirms
+  every recommendation (CLS-PAY-012).
+
+### Known divergence: W1-F01
+
+W1-F01 (CLM-2024-2895) is labelled `flag_review` with gate "6 default". It
+passes every confirmed gate, so under DA-1 it is rule-eligible: if the AI
+analysis is clean, the workflow would recommend `approve`, which disagrees
+with the label. **The label is kept exactly as published** (DEC-006: labels
+belong to Bob Reyes) and **no claim-specific logic is added**. Whether the
+real agents raise a concern on this claim is measured by the evaluation suite.
+
+### Consequences
+
+- The three `approve` labels can only be met with real model behaviour; the
+  rules alone give `flag_review` (16 of 19 available labels match by rules).
+- W1-F01 is a known risk of a false approve under DA-1 and must be reported in
+  every evaluation run until the band is defined.
+- **Open question for the label owner (Q-11, proposed):** what is the
+  first-pass approval band, and does W1-F01 fall outside it? The answer
+  replaces DA-1 with a deterministic gate 6.
+- Related unresolved assumptions, documented in `services/business_rules.py`:
+  U-2 (every claim is first-party), U-3 (OCR "Failed" is reserved and
+  unhandled), U-4 (position of an unknown incident type in the gate order),
+  U-5 (fraud suspicion below 0.70 is model judgment and may only escalate to
+  review).
+
+---
+
+## ADR-017 — MCP Contract v2: Data Minimisation, OCR Suppression and Fail-Closed Versioning
+
+**Date:** November 25, 2026\
+**Status:** Accepted (local code). The deployed Lambda still runs v1 and must
+be rebuilt and redeployed (`docs/mcp_deployment_compatibility.md`).
+
+### Context
+
+- SoW DEC-013 and contract §1: the holder name is not in the contract, and a
+  tool returns only what an agent needs. Our tools returned the full internal
+  records, including the holder name, the access map (whose reasons name other
+  users), the assigned adjuster and document uploaders.
+- Contract §3.4: OCR text is null unless `ocr_status` is Completed.
+- Contract §6: removing or renaming a field, or tightening a type, is a new
+  major version.
+
+### Decision
+
+- `get_claim`, `get_policy` and `get_documents` return contract fields only
+  (SoW data shapes §1–§3). The internal records stay on the server for RBAC.
+- `assigned_adjuster` and `uploaded_by` are listed in the contract but marked
+  "never sent to the model"; no consumer needs them, so they are withheld
+  (project decision under the minimum-data rule).
+- `get_documents` returns `{contract_version, claim_id, documents, count}`:
+  the full inventory, contract document ids, text only for Completed
+  documents, holder names redacted on the server.
+- Contract version `claimsense-mcp-2.0`. The client rejects any response that
+  is not major version 2, or that carries withheld fields or pending OCR text
+  (`MCPContractError`); the workflow stops before rules or agents run.
+
+### Consequences
+
+- An outdated server cannot silently feed pending text or personal data into
+  a recommendation; the request fails instead (API: generic 500, audited).
+- The output validator checks the whole identity pool for leaked user ids and
+  names, since the runtime no longer receives them per claim.
+- Typed contract shapes (booleans and numbers instead of CSV strings) and the
+  remaining contract tools are still open (RTM G-07, G-08).
+
+---
+
+## ADR-018 — Retained Contract and Retrieval Deviations at the Close of Step 5.3
+
+**Date:** November 25, 2026\
+**Status:** Accepted as **project decisions**. They depart from instructor
+material, so each **requires instructor confirmation**; none of them is an
+instructor approval.
+
+### Context
+
+The requirements traceability matrix
+(`docs/requirements_traceability_matrix.md`, section 11) found three
+departures from the approved SoW design. None is named by an acceptance
+criterion, but each changes something the client approved in Week 2 (D1 /
+AC-1) or an accepted decision.
+
+### Decision
+
+1. **G-07, MCP tools (contract §2–§4).** Keep the current three tools
+   (`get_claim`, `get_policy(claim_id)`, `get_documents`) instead of the
+   contract's six; keep FORBIDDEN for unknown claims instead of NOT_FOUND.
+   Recorded as an **outstanding contract deviation**: `cms.list_claims`,
+   per-document `docs.get_document`, an audited `policy.search_clauses`, the
+   INVALID_ARGUMENT / RATE_LIMITED / UPSTREAM_UNAVAILABLE codes and retries
+   are not implemented.
+2. **G-08, typed contract shapes (contract §1).** **Deferred** to a future
+   contract v3. Values stay as the export's strings; the business-rules engine
+   parses them strictly.
+3. **G-09, DEC-011 BM25 retrieval.** **Keep ChromaDB vector retrieval**
+   (`text-embedding-3-small`, our ADR-005). Measure retrieval recall against
+   the expected citations during the evaluation (Step 5.4) **before** proposing
+   a superseding decision for DEC-011, using DEC-011's own revisit criterion
+   (recall below 95%). No BM25 or hybrid retrieval is implemented now.
+4. **Deployment.** Use the **local MCP server** until the AWS Lambda is rebuilt
+   and redeployed with contract v2 (ADR-017); the current client refuses the
+   deployed v1 server.
+
+### Consequences
+
+- The RTM keeps G-07, G-08 and G-09 open with status "Requires Business
+  Clarification".
+- The evaluation design (Step 5.4) must include a retrieval-recall measurement
+  per case (expected citations vs retrieved clause ids).
+- If the instructor rejects any of these, the change goes through SoW §8 change
+  control and a new ADR.

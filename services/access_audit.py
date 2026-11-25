@@ -35,7 +35,10 @@ RESULTS = {"allowed", "denied", "success", "error"}
 MCP_RESULTS = {"allowed", "denied", "error"}
 # Version of OUR three-tool MCP contract (get_claim, get_policy, get_documents),
 # recorded on every line so audit queries survive a contract change.
-CONTRACT_VERSION = "claimsense-mcp-1.0"
+# 2.0 (Step 5.3E): breaking changes under contract §6 - get_documents returns
+# an envelope {contract_version, claim_id, documents, count}, contract document
+# ids, null text unless OCR Completed, and no holder/access/user fields.
+CONTRACT_VERSION = "claimsense-mcp-2.0"
 MAX_VALUE_LENGTH = 200
 
 _write_lock = threading.Lock()
@@ -78,6 +81,10 @@ def log_access_event(
     reason: str | None = None,
     request_id: str | None = None,
     duration_ms: float | None = None,
+    decision: str | None = None,
+    specialist_route: str | None = None,
+    engine: str | None = None,
+    gate_fired: str | None = None,
 ) -> dict:
     """Append one access-audit record and return it.
 
@@ -87,6 +94,9 @@ def log_access_event(
     tool:              MCP tool name (mcp_call events).
     request_id:        links an API request to the MCP calls it caused.
     duration_ms:       elapsed time of the audited operation (workflow events).
+    decision, specialist_route, engine, gate_fired: the recommendation outcome
+                       (workflow success events, Step 5.3C). Codes only - never
+                       prompts, document text, model prose or tokens.
     """
     if event not in EVENTS:
         raise ValueError(f"Unknown audit event: {event}")
@@ -113,6 +123,10 @@ def log_access_event(
         "reason_code": _clean(reason_code),
         "reason": _clean(reason),
         "duration_ms": duration_ms,
+        "decision": _clean(decision),
+        "specialist_route": _clean(specialist_route),
+        "engine": _clean(engine),
+        "gate_fired": _clean(gate_fired),
         "contract_version": CONTRACT_VERSION,
     }
     line = json.dumps(record, ensure_ascii=True) + "\n"

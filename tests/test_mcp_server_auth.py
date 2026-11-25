@@ -18,6 +18,7 @@ import pytest
 
 import mcp_server.server as server
 from mcp_server.access import REQUEST_ID_META_KEY, TOKEN_META_KEY
+from services.access_audit import CONTRACT_VERSION
 from services.auth import JWT_ISSUER, create_access_token, get_user
 
 TOOLS = {"get_claim": server.get_claim, "get_policy": server.get_policy,
@@ -163,7 +164,9 @@ def test_authorized_user_gets_data_and_one_audit_record_per_call(mcp_env):
 
     assert claim["claim_id"] == AC5_CLAIM
     assert policy["policy_id"] == expected_policy_id
-    assert isinstance(documents, list)  # empty in CI (session_pack is untracked)
+    # Contract v2 envelope; the inventory is listed even without the PDFs (CI).
+    assert documents["contract_version"] == CONTRACT_VERSION
+    assert documents["count"] == len(documents["documents"]) > 0
 
     records = mcp_env["records"]()
     assert [(r["tool"], r["request_id"], r["result"]) for r in records] == [

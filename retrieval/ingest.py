@@ -5,6 +5,12 @@ import chromadb
 from dotenv import load_dotenv
 from openai import OpenAI
 
+import sys
+
+# `python retrieval/ingest.py` puts retrieval/ on sys.path, not the project root.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from services.model_config import EMBEDDING_MODEL  # noqa: E402
+
 
 # 1. Load the instructor's policy corpus
 load_dotenv()
@@ -40,7 +46,7 @@ for clause in clauses:
     file_name = clause["file"]
 
     response = client.embeddings.create(
-        model="text-embedding-3-small",
+        model=EMBEDDING_MODEL,
         input=f"{title}\n\n{text}"
     )
 

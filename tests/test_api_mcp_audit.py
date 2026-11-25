@@ -5,10 +5,9 @@ FastAPI -> request_context -> run_claim_workflow (unchanged) -> asyncio.run
 caller's own JWT, enforces claim RBAC, and writes the single audit record for
 each call. Agents and RAG are mocked: no OpenAI calls.
 
-The workflow stops at a deterministic fallback either way:
-- documents present (local session_pack): mocked Document Reader returns no
-  incident date -> NEEDS_REVIEW
-- documents absent (CI, session_pack is untracked): no documents -> NEEDS_REVIEW
+CLM-2024-2019 is a Liability Only policy: since Step 5.3B the business rules
+deny it deterministically (DEC-009 gate 2) and no agent or RAG call is made,
+whether or not documents are available locally.
 """
 
 import dataclasses
@@ -42,8 +41,10 @@ def test_ac6_forwarded_jwt_every_mcp_call_logged_once_by_server(client, login, a
         response = client.post(AC5_URL, headers=bob)
 
     assert response.status_code == 200, response.text
-    assert response.json()["recommendation"] == "NEEDS_REVIEW"
+    assert response.json()["recommendation"] == "COVERAGE_ISSUE"
+    assert response.json()["decision"] == "deny"
     assert response.json()["decision_source"] == "DETERMINISTIC_FALLBACK"
+    runner.assert_not_called()
     search.assert_not_called()
 
     request_id = response.headers["X-Request-ID"]

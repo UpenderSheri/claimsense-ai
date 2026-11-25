@@ -221,5 +221,9 @@ def claim_recommendation(
         reason=result.get("decision_source"),
         request_id=request_id,
         duration_ms=elapsed_ms(workflow_start),
+        decision=result.get("decision"),
+        specialist_route=result.get("specialist_route"),
+        engine=result.get("engine"),
+        gate_fired=result.get("gate_fired"),
     )
     return result
