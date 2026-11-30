@@ -14,6 +14,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from services.data_source import data_file
+
 DATA_FILE = (
     Path(__file__).resolve().parents[1]
     / "data"
@@ -44,7 +46,8 @@ class AccessDecision:
 
 
 def load_data() -> dict:
-    return json.loads(DATA_FILE.read_text(encoding="utf-8"))
+    # Evaluation runs may substitute a fixture dataset (services/data_source.py).
+    return json.loads(data_file(DATA_FILE).read_text(encoding="utf-8"))
 
 
 def check_claim_access(

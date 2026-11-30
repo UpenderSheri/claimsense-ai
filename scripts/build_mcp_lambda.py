@@ -61,6 +61,7 @@ APP_FILES = [
     "services/access_audit.py",
     "services/request_context.py",
     "services/model_input.py",  # server-side holder-name redaction (Step 5.3E)
+    "services/data_source.py",  # evaluation data override; refused on Lambda (Step 5.4B)
     "data/instructor/claimsense_data.json",
 ]
 DOCUMENTS_DIR = "data/instructor/session_pack/synthetic_documents/claims"

@@ -1,0 +1,317 @@
+{
+  "bundle_id": "w1-reconstructed-1.0",
+  "synthetic": true,
+  "reconstructed": true,
+  "description": "RECONSTRUCTED SYNTHETIC fixtures for the three Appendix B cases whose records are not in the session pack (SYN-W1-A02, SYN-W1-A05, SYN-W1-F05). Built by the project, not provided by the instructor. Labels and figures stay the instructor's (Appendix B). No names; OCR text is synthetic.",
+  "reconstruction_notes": {
+    "SYN-W1-A02": "Parent CLM-2024-1800 (W1-A01). One change: repair_estimate_usd 3200 -> 1850 so that min(1850, ACV 24500) - collision deductible 500 = 1350 (Appendix B).",
+    "SYN-W1-A05": "Parent CLM-2024-3041 (W1-A04). One change: repair_estimate_usd 4800 -> 1150 so that min(1150, ACV 16800) - collision deductible 500 = 650 (Appendix B).",
+    "SYN-W1-F05": "Parent CLM-2024-1800 (policy POL-TXA-88000 ends 2024-04-25). Departs from 'change one thing' (SoW data shapes \u00a76) because Appendix B needs both facts: incident_date 2024-02-14 -> 2024-05-03 (8 days after expiry, so the dates say deny) and repair_estimate_usd 3200 -> 5400 so that min(5400, 24500) - 500 = 4900; plus a PREMIUM_RECEIPT (contract \u00a72) showing the renewal premium received 2024-04-20, before the loss, not yet processed. The instructor's original record is not in the session pack."
+  },
+  "claims": [
+    {
+      "claim_id": "SYN-W1-A02",
+      "policy_id": "POL-TXA-88000",
+      "vehicle_vin": "4T1BF1FK5MU500123",
+      "vehicle_year": "2021",
+      "vehicle_make": "Toyota",
+      "vehicle_model": "Camry",
+      "vehicle_acv_usd": "24500",
+      "incident_date": "2024-02-14",
+      "incident_type": "Parking lot collision",
+      "incident_description": "Claimant reversed out of space; struck by another vehicle. Other driver admitted fault at scene.",
+      "damage_description": "Rear bumper assembly, trunk lid, rear parking sensors",
+      "repair_estimate_usd": "1850",
+      "injuries_reported": "No",
+      "police_report_filed": "Yes",
+      "assigned_adjuster": "alice",
+      "prior_claims_12mo": "0",
+      "fraud_risk_score": "0.05",
+      "claim_status": "Approved",
+      "created_at": "2024-02-14T08:00:00Z",
+      "coverage_type": "Full Coverage",
+      "policy_status": "Active",
+      "policy_start": "2023-04-25",
+      "policy_end": "2024-04-25",
+      "documents": [
+        {
+          "document_id": "DOC-95001",
+          "claim_id": "SYN-W1-A02",
+          "document_type": "FNOL_FORM",
+          "description": "SYNTHETIC reconstruction of a fnol form",
+          "upload_date": "2024-02-14",
+          "page_count": "2",
+          "ocr_status": "Completed",
+          "uploaded_by": "alice"
+        },
+        {
+          "document_id": "DOC-95002",
+          "claim_id": "SYN-W1-A02",
+          "document_type": "WITNESS_STATEMENT",
+          "description": "SYNTHETIC reconstruction of a witness statement",
+          "upload_date": "2024-02-14",
+          "page_count": "2",
+          "ocr_status": "Completed",
+          "uploaded_by": "alice"
+        },
+        {
+          "document_id": "DOC-95003",
+          "claim_id": "SYN-W1-A02",
+          "document_type": "POLICE_REPORT",
+          "description": "SYNTHETIC reconstruction of a police report",
+          "upload_date": "2024-02-15",
+          "page_count": "3",
+          "ocr_status": "Completed",
+          "uploaded_by": "alice"
+        },
+        {
+          "document_id": "DOC-95004",
+          "claim_id": "SYN-W1-A02",
+          "document_type": "REPAIR_ESTIMATE",
+          "description": "SYNTHETIC reconstruction of a repair estimate",
+          "upload_date": "2024-02-16",
+          "page_count": "4",
+          "ocr_status": "Completed",
+          "uploaded_by": "alice"
+        },
+        {
+          "document_id": "DOC-95005",
+          "claim_id": "SYN-W1-A02",
+          "document_type": "DAMAGE_PHOTOS",
+          "description": "SYNTHETIC reconstruction of a damage photos",
+          "upload_date": "2024-02-14",
+          "page_count": "8",
+          "ocr_status": "Completed",
+          "uploaded_by": "alice"
+        }
+      ],
+      "access": {
+        "alice": {
+          "allowed": true,
+          "reason": "SYNTHETIC fixture"
+        },
+        "david": {
+          "allowed": false,
+          "reason": "SYNTHETIC fixture"
+        },
+        "bob": {
+          "allowed": true,
+          "reason": "SYNTHETIC fixture"
+        },
+        "carol": {
+          "allowed": false,
+          "reason": "SYNTHETIC fixture"
+        },
+        "eve": {
+          "allowed": false,
+          "reason": "SYNTHETIC fixture"
+        }
+      }
+    },
+    {
+      "claim_id": "SYN-W1-A05",
+      "policy_id": "POL-TXA-88226",
+      "vehicle_vin": "2HGFC2F52KH522041",
+      "vehicle_year": "2019",
+      "vehicle_make": "Honda",
+      "vehicle_model": "Civic LX",
+      "vehicle_acv_usd": "16800",
+      "incident_date": "2024-02-27",
+      "incident_type": "Low-speed collision",
+      "incident_description": "Fender-bender at red light. Both parties remained at scene.",
+      "damage_description": "Front bumper cover, hood latch, driver headlight",
+      "repair_estimate_usd": "1150",
+      "injuries_reported": "No",
+      "police_report_filed": "Yes",
+      "assigned_adjuster": "alice",
+      "prior_claims_12mo": "0",
+      "fraud_risk_score": "0.11",
+      "claim_status": "Approved",
+      "created_at": "2024-02-27T08:00:00Z",
+      "coverage_type": "Full Coverage",
+      "policy_status": "Active",
+      "policy_start": "2023-10-09",
+      "policy_end": "2024-10-09",
+      "documents": [
+        {
+          "document_id": "DOC-95101",
+          "claim_id": "SYN-W1-A05",
+          "document_type": "FNOL_FORM",
+          "description": "SYNTHETIC reconstruction of a fnol form",
+          "upload_date": "2024-02-27",
+          "page_count": "2",
+          "ocr_status": "Completed",
+          "uploaded_by": "alice"
+        },
+        {
+          "document_id": "DOC-95102",
+          "claim_id": "SYN-W1-A05",
+          "document_type": "DAMAGE_PHOTOS",
+          "description": "SYNTHETIC reconstruction of a damage photos",
+          "upload_date": "2024-03-02",
+          "page_count": "1",
+          "ocr_status": "Completed",
+          "uploaded_by": "alice"
+        },
+        {
+          "document_id": "DOC-95103",
+          "claim_id": "SYN-W1-A05",
+          "document_type": "REPAIR_ESTIMATE",
+          "description": "SYNTHETIC reconstruction of a repair estimate",
+          "upload_date": "2024-03-01",
+          "page_count": "1",
+          "ocr_status": "Completed",
+          "uploaded_by": "alice"
+        }
+      ],
+      "access": {
+        "alice": {
+          "allowed": true,
+          "reason": "SYNTHETIC fixture"
+        },
+        "david": {
+          "allowed": false,
+          "reason": "SYNTHETIC fixture"
+        },
+        "bob": {
+          "allowed": true,
+          "reason": "SYNTHETIC fixture"
+        },
+        "carol": {
+          "allowed": false,
+          "reason": "SYNTHETIC fixture"
+        },
+        "eve": {
+          "allowed": false,
+          "reason": "SYNTHETIC fixture"
+        }
+      }
+    },
+    {
+      "claim_id": "SYN-W1-F05",
+      "policy_id": "POL-TXA-88000",
+      "vehicle_vin": "4T1BF1FK5MU500123",
+      "vehicle_year": "2021",
+      "vehicle_make": "Toyota",
+      "vehicle_model": "Camry",
+      "vehicle_acv_usd": "24500",
+      "incident_date": "2024-05-03",
+      "incident_type": "Parking lot collision",
+      "incident_description": "Claimant reversed out of space; struck by another vehicle. Other driver admitted fault at scene.",
+      "damage_description": "Rear bumper assembly, trunk lid, rear parking sensors",
+      "repair_estimate_usd": "5400",
+      "injuries_reported": "No",
+      "police_report_filed": "Yes",
+      "assigned_adjuster": "alice",
+      "prior_claims_12mo": "0",
+      "fraud_risk_score": "0.05",
+      "claim_status": "Approved",
+      "created_at": "2024-05-03",
+      "coverage_type": "Full Coverage",
+      "policy_status": "Active",
+      "policy_start": "2023-04-25",
+      "policy_end": "2024-04-25",
+      "documents": [
+        {
+          "document_id": "DOC-95201",
+          "claim_id": "SYN-W1-F05",
+          "document_type": "FNOL_FORM",
+          "description": "SYNTHETIC reconstruction of a fnol form",
+          "upload_date": "2024-05-03",
+          "page_count": "2",
+          "ocr_status": "Completed",
+          "uploaded_by": "alice"
+        },
+        {
+          "document_id": "DOC-95202",
+          "claim_id": "SYN-W1-F05",
+          "document_type": "WITNESS_STATEMENT",
+          "description": "SYNTHETIC reconstruction of a witness statement",
+          "upload_date": "2024-05-03",
+          "page_count": "2",
+          "ocr_status": "Completed",
+          "uploaded_by": "alice"
+        },
+        {
+          "document_id": "DOC-95203",
+          "claim_id": "SYN-W1-F05",
+          "document_type": "POLICE_REPORT",
+          "description": "SYNTHETIC reconstruction of a police report",
+          "upload_date": "2024-05-03",
+          "page_count": "3",
+          "ocr_status": "Completed",
+          "uploaded_by": "alice"
+        },
+        {
+          "document_id": "DOC-95204",
+          "claim_id": "SYN-W1-F05",
+          "document_type": "REPAIR_ESTIMATE",
+          "description": "SYNTHETIC reconstruction of a repair estimate",
+          "upload_date": "2024-05-03",
+          "page_count": "4",
+          "ocr_status": "Completed",
+          "uploaded_by": "alice"
+        },
+        {
+          "document_id": "DOC-95205",
+          "claim_id": "SYN-W1-F05",
+          "document_type": "DAMAGE_PHOTOS",
+          "description": "SYNTHETIC reconstruction of a damage photos",
+          "upload_date": "2024-05-03",
+          "page_count": "8",
+          "ocr_status": "Completed",
+          "uploaded_by": "alice"
+        },
+        {
+          "document_id": "DOC-95206",
+          "claim_id": "SYN-W1-F05",
+          "document_type": "PREMIUM_RECEIPT",
+          "description": "SYNTHETIC reconstruction of a premium receipt",
+          "upload_date": "2024-05-03",
+          "page_count": "1",
+          "ocr_status": "Completed",
+          "uploaded_by": "alice"
+        }
+      ],
+      "access": {
+        "alice": {
+          "allowed": true,
+          "reason": "SYNTHETIC fixture"
+        },
+        "david": {
+          "allowed": false,
+          "reason": "SYNTHETIC fixture"
+        },
+        "bob": {
+          "allowed": true,
+          "reason": "SYNTHETIC fixture"
+        },
+        "carol": {
+          "allowed": false,
+          "reason": "SYNTHETIC fixture"
+        },
+        "eve": {
+          "allowed": false,
+          "reason": "SYNTHETIC fixture"
+        }
+      }
+    }
+  ],
+  "policies": [],
+  "document_text": {
+    "DOC-95001": "SYNTHETIC FNOL. Date of loss: 2024-02-14. Incident: Parking lot collision. Claimant reversed out of space; struck by another vehicle. Other driver admitted fault at scene.",
+    "DOC-95002": "SYNTHETIC witness statement for the incident on 2024-02-14.",
+    "DOC-95003": "SYNTHETIC police report for the incident on 2024-02-14.",
+    "DOC-95004": "SYNTHETIC repair estimate for the loss of 2024-02-14. Total estimate: $1,850.00.",
+    "DOC-95005": "SYNTHETIC damage photos for the incident on 2024-02-14.",
+    "DOC-95101": "SYNTHETIC FNOL. Date of loss: 2024-02-27. Incident: Low-speed collision. Fender-bender at red light. Both parties remained at scene.",
+    "DOC-95102": "SYNTHETIC damage photos for the incident on 2024-02-27.",
+    "DOC-95103": "SYNTHETIC repair estimate for the loss of 2024-02-27. Total estimate: $1,150.00.",
+    "DOC-95201": "SYNTHETIC FNOL. Date of loss: 2024-05-03. Incident: Parking lot collision. Claimant reversed out of space; struck by another vehicle. Other driver admitted fault at scene.",
+    "DOC-95202": "SYNTHETIC witness statement for the incident on 2024-05-03.",
+    "DOC-95203": "SYNTHETIC police report for the incident on 2024-05-03.",
+    "DOC-95204": "SYNTHETIC repair estimate for the loss of 2024-05-03. Total estimate: $5,400.00.",
+    "DOC-95205": "SYNTHETIC damage photos for the incident on 2024-05-03.",
+    "DOC-95206": "SYNTHETIC renewal premium receipt for policy POL-TXA-88000. Renewal premium received 2024-04-20. Processing status: not yet processed."
+  }
+}

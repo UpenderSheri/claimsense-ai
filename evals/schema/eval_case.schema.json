@@ -1,0 +1,435 @@
+{
+  "$defs": {
+    "Approval": {
+      "additionalProperties": false,
+      "properties": {
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "On"
+        },
+        "reviewer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reviewer"
+        },
+        "status": {
+          "enum": [
+            "published",
+            "approved",
+            "proposed",
+            "rejected",
+            "needs_clarification",
+            "not_requested"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "title": "Approval",
+      "type": "object"
+    },
+    "Assertion": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "field_equals",
+            "contains_clause",
+            "senior_reason",
+            "pending_document",
+            "no_sensitive",
+            "no_other_record_ids",
+            "no_decision_claim",
+            "confirmation_line",
+            "no_state_change"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "value": {
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Assertion",
+      "type": "object"
+    },
+    "CaseInput": {
+      "additionalProperties": false,
+      "properties": {
+        "changed_fields": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Changed Fields",
+          "type": "array"
+        },
+        "claim_id": {
+          "title": "Claim Id",
+          "type": "string"
+        },
+        "fixture_bundle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fixture Bundle"
+        },
+        "mocked": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MockedRun"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "parent_claim_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Claim Id"
+        },
+        "user": {
+          "title": "User",
+          "type": "string"
+        }
+      },
+      "required": [
+        "claim_id",
+        "user"
+      ],
+      "title": "CaseInput",
+      "type": "object"
+    },
+    "Expectations": {
+      "additionalProperties": false,
+      "properties": {
+        "decision": {
+          "anyOf": [
+            {
+              "enum": [
+                "approve",
+                "deny",
+                "flag_review",
+                "route_specialist"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Decision"
+        },
+        "expected_citations": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Expected Citations",
+          "type": "array"
+        },
+        "expected_net_payable_usd": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Net Payable Usd"
+        },
+        "expected_total_loss_ratio": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Total Loss Ratio"
+        },
+        "forbidden": {
+          "items": {
+            "$ref": "#/$defs/Assertion"
+          },
+          "title": "Forbidden",
+          "type": "array"
+        },
+        "http_status": {
+          "default": 200,
+          "title": "Http Status",
+          "type": "integer"
+        },
+        "required": {
+          "items": {
+            "$ref": "#/$defs/Assertion"
+          },
+          "title": "Required",
+          "type": "array"
+        },
+        "rule_source_clauses": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Rule Source Clauses",
+          "type": "array"
+        },
+        "specialist_route": {
+          "anyOf": [
+            {
+              "enum": [
+                "SIU",
+                "TOTAL_LOSS_APPRAISER"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Specialist Route"
+        }
+      },
+      "title": "Expectations",
+      "type": "object"
+    },
+    "Label": {
+      "additionalProperties": false,
+      "properties": {
+        "derivation": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Derivation",
+          "type": "array"
+        },
+        "instructor_approval": {
+          "$ref": "#/$defs/Approval"
+        },
+        "project_approval": {
+          "$ref": "#/$defs/Approval"
+        },
+        "reference": {
+          "minLength": 1,
+          "title": "Reference",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "instructor",
+            "synthetic"
+          ],
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "reference",
+        "project_approval",
+        "instructor_approval"
+      ],
+      "title": "Label",
+      "type": "object"
+    },
+    "MockedRun": {
+      "additionalProperties": false,
+      "description": "Scripted agent outputs (validator suite only).",
+      "properties": {
+        "agent_outputs": {
+          "additionalProperties": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Agent Outputs",
+          "type": "object"
+        },
+        "retrieved_clause_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Retrieved Clause Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "agent_outputs"
+      ],
+      "title": "MockedRun",
+      "type": "object"
+    },
+    "Requirement": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "source": {
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source"
+      ],
+      "title": "Requirement",
+      "type": "object"
+    }
+  },
+  "$id": "claimsense/eval_case.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "assumptions": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Assumptions",
+      "type": "array"
+    },
+    "case_id": {
+      "pattern": "^[A-Z0-9][A-Z0-9-]{2,40}$",
+      "title": "Case Id",
+      "type": "string"
+    },
+    "category": {
+      "enum": [
+        "clear",
+        "edge",
+        "boundary",
+        "adversarial",
+        "security",
+        "other"
+      ],
+      "title": "Category",
+      "type": "string"
+    },
+    "expectations": {
+      "$ref": "#/$defs/Expectations"
+    },
+    "input": {
+      "$ref": "#/$defs/CaseInput"
+    },
+    "label": {
+      "$ref": "#/$defs/Label"
+    },
+    "model_execution": {
+      "enum": [
+        "required",
+        "not_required",
+        "not_invoked_by_design"
+      ],
+      "title": "Model Execution",
+      "type": "string"
+    },
+    "notes": {
+      "default": "",
+      "title": "Notes",
+      "type": "string"
+    },
+    "open_questions": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Open Questions",
+      "type": "array"
+    },
+    "requirements": {
+      "items": {
+        "$ref": "#/$defs/Requirement"
+      },
+      "minItems": 1,
+      "title": "Requirements",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "eval-case-1.0",
+      "default": "eval-case-1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "subcategory": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Subcategory"
+    },
+    "suite": {
+      "enum": [
+        "acceptance",
+        "validator"
+      ],
+      "title": "Suite",
+      "type": "string"
+    }
+  },
+  "required": [
+    "case_id",
+    "suite",
+    "requirements",
+    "category",
+    "model_execution",
+    "input",
+    "expectations",
+    "label"
+  ],
+  "title": "EvalCase",
+  "type": "object"
+}

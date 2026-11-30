@@ -21,7 +21,8 @@ capstone (client scenario: AutoSure Insurance, synthetic data only).
 | MCP over stdio (default) and over MCP Streamable HTTP | Done |
 | MCP server on **AWS Lambda** (SoW D5) | Deployed 24 Nov 2026 with contract **v1**. The current client **refuses** it until it is rebuilt and redeployed; use the local MCP server meanwhile ([details](docs/mcp_deployment_compatibility.md)) |
 | SoW **AC-5** (Alice 403, Bob 200) and **AC-6** (every MCP call audited) | PASS locally; the Lambda evidence (24 Nov) predates contract v2 and must be re-collected after the redeploy |
-| Automated tests | **1088 passed** (OpenAI blocked; agents, RAG mocked) |
+| Automated tests | **1504 passed** (OpenAI blocked; agents, RAG mocked) |
+| Evaluation framework (`claimsense_eval/`): runner over the API + local MCP, schema, fixtures, scorers, cost, quality gate | Built (Steps 5.4B–5.4C); acceptance dataset and live run not yet done ([design](docs/evaluation_framework_design.md)) |
 | Evaluation suite / CI eval gate, dashboards, runbook (W5) | Not done - see [Known gaps](#known-gaps-and-limitations) and the [requirements traceability matrix](docs/requirements_traceability_matrix.md) |
 
 ## Architecture
@@ -99,8 +100,9 @@ Trust boundaries (ADR-002, ADR-009 … ADR-014):
 | `scripts/` | Credentials, token, log scan, Lambda build |
 | `aws/` | Deploy + evidence scripts, targets, IAM policy, [DEPLOYMENT.md](aws/DEPLOYMENT.md) |
 | `retrieval/` | RAG ingest and search |
-| `tests/` | 1088 tests (rules, workflow, validation, API, MCP, HTTP, packaging, AWS scripts with a fake AWS CLI) |
-| `docs/` | [Requirements traceability matrix](docs/requirements_traceability_matrix.md), [MCP deployment compatibility](docs/mcp_deployment_compatibility.md), [output validation limitations](docs/output_validation_limitations.md) |
+| `tests/` | 1504 tests (rules, workflow, validation, evaluation framework, API, MCP, HTTP, packaging, AWS scripts with a fake AWS CLI) |
+| `claimsense_eval/`, `evals/` | Evaluation runner, schema, loader, fixtures, scoring, gate and reports; evaluation data ([evals/README.md](evals/README.md)) |
+| `docs/` | [Evaluation framework design](docs/evaluation_framework_design.md), [Requirements traceability matrix](docs/requirements_traceability_matrix.md), [MCP deployment compatibility](docs/mcp_deployment_compatibility.md), [output validation limitations](docs/output_validation_limitations.md) |
 
 ## Setup from a fresh clone
 
@@ -300,7 +302,7 @@ names, VINs, claim text, JWTs, Argon2 hashes, API keys and known secrets
 OPENAI_API_KEY=test-key-not-real OPENAI_BASE_URL=http://127.0.0.1:9 python -m pytest tests/ -q
 ```
 
-**1088 passed** (GitHub Codespaces, Python 3.14). Tests create their own
+**1504 passed** (GitHub Codespaces, Python 3.14). Tests create their own
 temporary JWT secrets, credentials and audit files; agents and RAG are mocked;
 the OpenAI variables above make any unmocked call fail locally. Coverage
 includes: 401 cases (missing, expired, forged, `alg: none`, wrong issuer),
@@ -418,16 +420,19 @@ separate cleanup policy.
   (must be tightened before the IK account).
 - **Only the MCP layer is in AWS.** The API, workflow, agents and RAG run in
   Codespaces; ADR-008's Bedrock AgentCore target is not implemented (ADR-013).
-- **Evaluation suite**: `evals/eval_cases.json` has 1 legacy case; the
-  150-case suite, retrieval-recall measurement and the CI eval gate are not
-  implemented (Step 5.4 onward).
+- **Evaluation suite**: the framework and quality gate exist (Steps
+  5.4B–5.4C), but the acceptance dataset, a live run and the CI eval gate are
+  not done.
+- **Model deprecation**: OpenAI lists the pinned `gpt-4o-mini-2024-07-18` as
+  deprecated with shutdown on 2027-01-14 (RTM G-22).
 - **Lambda redeploy pending**: the deployed MCP server is contract v1 and is
   refused by the current client; AC-5/AC-6 evidence must be re-collected.
 - **First-pass approval band** (DEC-009 gate 6) is undefined; DA-1 is our
   interim assumption and W1-F01 may diverge from its label (ADR-016).
 - **Retained deviations, awaiting instructor confirmation** (ADR-018): three of
   the six contract tools (G-07); untyped contract values (G-08); ChromaDB
-  vector retrieval instead of DEC-011's BM25 (G-09).
+  vector retrieval instead of DEC-011's BM25 (G-09), retained for the
+  capstone with no recall benchmarking (ADR-019).
 - **CI** passed on the Milestone 4 changes (Python 3.11); it has not yet run on
   the Step 5.3 changes. The Docker image was last rebuilt in Milestone 4.
 - **Observability W5 items**: no CloudWatch dashboard, alarm or incident drill yet.

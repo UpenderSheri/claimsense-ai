@@ -235,3 +235,6 @@ aws/target_settings/*.json
 /data/instructor/session_pack/
 /data/instructor/__MACOSX/
 /session_pack.zip
+
+# Evaluation run reports (local output; CI keeps them as artifacts)
+/reports/

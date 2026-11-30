@@ -25,7 +25,10 @@ ROOT = Path(__file__).resolve().parents[1]
 # The MCP SDK starts the server with only HOME/PATH/SHELL/USER. The server
 # needs the JWT secret to verify tokens and the audit file location to write
 # its audit records. Nothing else from the environment is passed.
-SERVER_ENV_KEYS = ("CLAIMSENSE_JWT_SECRET", "CLAIMSENSE_ACCESS_AUDIT_FILE")
+# Step 5.4B: the evaluation data override (services/data_source.py) is passed
+# too; the server itself refuses it unless evaluation mode is on.
+SERVER_ENV_KEYS = ("CLAIMSENSE_JWT_SECRET", "CLAIMSENSE_ACCESS_AUDIT_FILE",
+                   "CLAIMSENSE_EVAL_MODE", "CLAIMSENSE_DATA_FILE", "CLAIMSENSE_DOCUMENT_TEXT_DIR")
 
 
 def server_environment() -> dict:

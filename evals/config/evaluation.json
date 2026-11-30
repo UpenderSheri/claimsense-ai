@@ -1,0 +1,6 @@
+{
+  "budget_usd": 5.00,
+  "estimated_cost_per_claim_usd": 0.01,
+  "acceptance_repeats": 3,
+  "notes": "budget_usd: a live run refuses to start when cases x repeats x estimated_cost_per_claim_usd exceeds it, and stops when the measured cost reaches it (remaining cases become inconclusive). acceptance_repeats: SoW AC-10 measures latency over 3 runs; contract §4 requires the same code and figures across runs."
+}

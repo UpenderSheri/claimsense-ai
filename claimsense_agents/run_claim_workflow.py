@@ -1,5 +1,6 @@
 import json
 import asyncio
+import time
 from dataclasses import dataclass, field
 
 from mcp_client.client import get_claim_data
@@ -128,6 +129,8 @@ def _document_text(documents, claim, policy) -> str:
 
 @dataclass
 class _Analysis:
+    calls: list = field(default_factory=list)  # model execution evidence (Step 5.4B)
+    retrieval_queries: list = field(default_factory=list)  # embedding-call sizes (Step 5.4C)
     outputs: dict = field(default_factory=lambda: {"extracted": None, "coverage": None,
                                                    "fraud": None, "final": None})
     matches: list = field(default_factory=list)
@@ -135,7 +138,7 @@ class _Analysis:
     stopped: str | None = None
 
 
-def _run_agents(claim, policy, documents, rules, mode) -> _Analysis:
+def _run_agents(claim, policy, documents, rules, mode, calls: list) -> _Analysis:
     """Run the agents (Milestone 3 order). Exceptions propagate to the caller,
     which falls back to the rules. The agents never see the rules decision.
 
@@ -144,7 +147,7 @@ def _run_agents(claim, policy, documents, rules, mode) -> _Analysis:
     mode EXCEPTION_CHECK: Document Reader + Coverage agent with the documents,
                           to examine a documented exception (Step 5.3C).
     """
-    analysis = _Analysis()
+    analysis = _Analysis(calls=calls)  # `calls` outlives the analysis if an agent raises
     outputs = analysis.outputs
     system_date = claim.get("incident_date")
 
@@ -161,7 +164,7 @@ def _run_agents(claim, policy, documents, rules, mode) -> _Analysis:
 
     # Document Reader: cross-source check of the incident date.
     document_text = _document_text(documents, claim, policy)
-    extracted = Runner.run_sync(document_reader_agent, document_text).final_output
+    extracted = _call_agent(document_reader_agent, document_text, analysis.calls)
     outputs["extracted"] = extracted
     print("\nDocument Reader completed.")
     print("Extracted accident date:", extracted.incident_date)
@@ -179,14 +182,16 @@ def _run_agents(claim, policy, documents, rules, mode) -> _Analysis:
         f"Coverage type: {policy.get('coverage_type', '')}. "
         f"Policy eligibility and collision coverage."
     )
-    # Build a new list: never extend the list object a retriever returned.
-    found = list(search_policy(query, n_results=3))
-    found.extend(search_policy(
-        "Policy period effective date expiration date coverage eligibility",
-        n_results=2,
-    ))
+    queries = [(query, 3), ("Policy period effective date expiration date coverage eligibility", 2)]
     if mode == EXCEPTION_CHECK:
-        found.extend(search_policy(EXCEPTION_QUERY, n_results=2))
+        queries.append((EXCEPTION_QUERY, 2))
+    # Build a new list: never extend the list object a retriever returned.
+    found = []
+    for text, n_results in queries:
+        # Evaluation evidence (Step 5.4C): one embedding call per query; its
+        # size is recorded so embedding usage can be estimated.
+        analysis.retrieval_queries.append({"query_chars": len(text)})
+        found.extend(search_policy(text, n_results=n_results))
     analysis.matches = list({m["clause_id"]: m for m in found}.values())
 
     if not analysis.matches:
@@ -231,7 +236,7 @@ Provide a coverage recommendation based only on the supplied evidence.
 Cite the retrieved clause IDs supporting your recommendation.
 Do not approve or deny the claim; a licensed adjuster makes the final decision.
 """
-    coverage = Runner.run_sync(coverage_agent, coverage_input).final_output
+    coverage = _call_agent(coverage_agent, coverage_input, analysis.calls)
     outputs["coverage"] = coverage
 
     # Deterministic citation check before any further agent runs (Milestone 3).
@@ -263,7 +268,7 @@ Do not approve or deny the claim; a licensed adjuster makes the final decision.
     Do not determine fraudulent intent.
     Recommend SIU referral only when supported by evidence.
     """
-    fraud = Runner.run_sync(fraud_siu_agent, fraud_input).final_output
+    fraud = _call_agent(fraud_siu_agent, fraud_input, analysis.calls)
     outputs["fraud"] = fraud
     print("\nFraud/SIU Agent completed.")
     print("Fraud recommendation:", fraud.recommendation)
@@ -280,10 +285,40 @@ Do not approve or deny the claim; a licensed adjuster makes the final decision.
     Produce one final recommendation for the human adjuster.
     Do not approve or deny the claim.
     """
-    final = Runner.run_sync(final_recommendation_agent, final_input).final_output
+    final = _call_agent(final_recommendation_agent, final_input, analysis.calls)
     outputs["final"] = final
     print("\nFinal Recommendation Agent completed.")
     return analysis
+
+
+def _call_agent(agent, prompt, calls: list):
+    """Run one agent and record execution evidence (Step 5.4B): the requested
+    model, provider response ids, token usage, latency and status. Values
+    that are not real (e.g. from a test double) are recorded as missing."""
+    entry = {"agent": agent.name, "requested_model": agent.model if isinstance(agent.model, str) else None,
+             "status": "failed", "response_ids": [], "input_tokens": None, "output_tokens": None,
+             "latency_ms": None}
+    calls.append(entry)
+    started = time.perf_counter()
+    try:
+        result = Runner.run_sync(agent, prompt)
+    finally:
+        entry["latency_ms"] = round((time.perf_counter() - started) * 1000, 1)
+    responses = getattr(result, "raw_responses", None)
+    input_tokens = output_tokens = 0
+    counted = False
+    for response in responses if isinstance(responses, list) else []:
+        response_id = getattr(response, "response_id", None)
+        if isinstance(response_id, str) and response_id:
+            entry["response_ids"].append(response_id)
+        usage = getattr(response, "usage", None)
+        used_in, used_out = getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None)
+        if type(used_in) is int and type(used_out) is int:
+            input_tokens, output_tokens, counted = input_tokens + used_in, output_tokens + used_out, True
+    if counted:
+        entry["input_tokens"], entry["output_tokens"] = input_tokens, output_tokens
+    entry["status"] = "completed"
+    return result.final_output
 
 
 def _analysis_mode(rules, claim, documents) -> str | None:
@@ -337,7 +372,8 @@ def run_claim_workflow(claim_id):
                        input_flags=input_flags)
     else:
         try:
-            analysis = _run_agents(claim, policy, documents, rules, mode)
+            failed_calls = []
+            analysis = _run_agents(claim, policy, documents, rules, mode, failed_calls)
             outputs = analysis.outputs
             retrieved_ids = [m["clause_id"] for m in analysis.matches]
             context = build_context(claim=claim, policy=policy, documents=documents, rule_result=rules,
@@ -358,7 +394,8 @@ def run_claim_workflow(claim_id):
                     exception_rules = evaluate(claim, policy, renewal_premium_evidenced=True)
         except Exception as error:  # model/RAG failure -> rule-based fallback, never approval
             print(f"AI analysis failed ({type(error).__name__}); using rule-based fallback.")
-            analysis, violations, exception, exception_rules = _Analysis(), (), None, None
+            analysis = _Analysis(calls=failed_calls)
+            violations, exception, exception_rules = (), None, None
             ai = assess_ai(system_incident_date=system_date, failure=type(error).__name__,
                            input_flags=input_flags)
 
@@ -366,7 +403,7 @@ def run_claim_workflow(claim_id):
     combined = combine(rules, ai, exception, exception_rules)
     print("Recommendation:", combined.decision, combined.specialist_route or "")
     return _build_result(claim_id, rules, ai, combined, analysis, violations, exception, exception_rules,
-                         pending_documents(claim.get("documents")))
+                         pending_documents(claim.get("documents")), mcp_data.get("contract_version"))
 
 
 PENDING_ESTIMATE_WHY = ("Repair estimate pending OCR: it cannot support payment authorization and "
@@ -384,7 +421,8 @@ def pending_documents(inventory) -> list[dict]:
             for doc in inventory or [] if doc.get("ocr_status") != "Completed"]
 
 
-def _build_result(claim_id, rules, ai, combined, analysis, violations, exception, exception_rules, pending):
+def _build_result(claim_id, rules, ai, combined, analysis, violations, exception, exception_rules, pending,
+                  contract_version=None):
     outputs = analysis.outputs
     coverage, fraud, final = outputs["coverage"], outputs["fraud"], outputs["final"]
     validated = ai.status == VALIDATED
@@ -437,6 +475,12 @@ def _build_result(claim_id, rules, ai, combined, analysis, violations, exception
         "senior_confirmation_reasons": senior_confirmation_reasons(effective, combined.decision),
         "confirmation": confirmation_text(effective, combined.decision),
         "model_config": model_config_summary(),
+        # Step 5.4B evaluation evidence: what was retrieved, which MCP
+        # contract served the data, and what each model call returned.
+        "retrieved_clause_ids": [m["clause_id"] for m in analysis.matches],
+        "mcp_contract_version": contract_version,
+        "model_execution": {"calls": list(analysis.calls),
+                            "retrieval_queries": list(analysis.retrieval_queries)},
         "human_review_required": True,
     }
 

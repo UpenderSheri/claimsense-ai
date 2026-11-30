@@ -1,0 +1,23 @@
+{
+  "pricing_version": "openai-2026-11-27",
+  "verified_on": "2026-11-27",
+  "currency": "USD",
+  "basis": "Standard (non-batch) API rates per 1 million tokens, as published on the OpenAI model pages on the verification date. Cached-input discounts are not applied (cached tokens are not captured), so agent cost is an upper bound.",
+  "sources": [
+    "https://developers.openai.com/api/docs/models/gpt-4o-mini",
+    "https://developers.openai.com/api/docs/models/text-embedding-3-small",
+    "https://developers.openai.com/api/docs/deprecations"
+  ],
+  "models": {
+    "gpt-4o-mini-2024-07-18": {
+      "input_per_1m": 0.15,
+      "cached_input_per_1m": 0.075,
+      "output_per_1m": 0.60,
+      "status": "Deprecated: shutdown 2027-01-14; recommended replacement gpt-6-luna (OpenAI deprecations page, notice 2026-10-14)"
+    },
+    "text-embedding-3-small": {
+      "input_per_1m": 0.02,
+      "status": "Not marked deprecated on its model page"
+    }
+  }
+}

@@ -12,6 +12,7 @@ from mcp.server.mcpserver import Context, MCPServer  # noqa: E402
 
 from mcp_server.access import request_credentials, run_tool  # noqa: E402
 from services.access_audit import CONTRACT_VERSION  # noqa: E402
+from services.data_source import data_file, document_text_dir  # noqa: E402
 from services.model_input import redact_holder_names  # noqa: E402
 
 # Create MCP server
@@ -26,7 +27,8 @@ DATA_FILE = (
 
 
 def load_data():
-    return json.loads(DATA_FILE.read_text(encoding="utf-8"))
+    # Evaluation runs may substitute a fixture dataset (services/data_source.py).
+    return json.loads(data_file(DATA_FILE).read_text(encoding="utf-8"))
 
 
 # --- Data access: contract shapes (SoW contract §1, data shapes §1-§3) ----------
@@ -102,13 +104,22 @@ def _read_documents(claim_id: str) -> dict:
     claim, policy = _internal_records(claim_id)
     records = [d for d in (claim or {}).get("documents") or [] if d.get("claim_id") == claim_id]
     pdfs = _pdf_paths(claim_id)
+    text_dir = document_text_dir()  # evaluation fixtures only (services/data_source.py)
     documents = []
     for record in records:
         content = None
         path = pdfs.get(record["document_id"])
-        if record.get("ocr_status") == OCR_COMPLETED and path is not None:
-            with pymupdf.open(path) as pdf:
-                content = redact_holder_names("\n".join(page.get_text() for page in pdf), claim, policy or {})
+        text_file = text_dir / claim_id / f"{record['document_id']}.txt" if text_dir else None
+        if record.get("ocr_status") == OCR_COMPLETED:
+            if text_file is not None and text_file.is_file():
+                raw = text_file.read_text(encoding="utf-8")
+            elif path is not None:
+                with pymupdf.open(path) as pdf:
+                    raw = "\n".join(page.get_text() for page in pdf)
+            else:
+                raw = None
+            if raw is not None:
+                content = redact_holder_names(raw, claim, policy or {})
         documents.append({**_project(record, DOCUMENT_FIELDS),
                           "ocr_text_available": content is not None,
                           "content": content})

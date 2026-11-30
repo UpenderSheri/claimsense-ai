@@ -825,3 +825,47 @@ AC-1) or an accepted decision.
   per case (expected citations vs retrieved clause ids).
 - If the instructor rejects any of these, the change goes through SoW §8 change
   control and a new ADR.
+
+---
+
+## ADR-019 — Evaluation Framework Scope; ChromaDB Retained for the Capstone
+
+**Date:** November 25, 2026\
+**Status:** Accepted as a **project decision**. It departs from instructor
+decision DEC-011, so it **requires instructor confirmation**; DEC-011 itself
+is unchanged and the deviation stays open in the RTM (G-09).
+
+### Context
+
+ADR-018 kept ChromaDB vector retrieval and planned to measure retrieval
+recall during the evaluation before proposing a superseding decision for
+DEC-011 (BM25; revisit if recall on expected citations is below 95%). The
+priority is now to complete and submit the capstone without extra
+complexity.
+
+### Decision
+
+1. **ChromaDB is retained for the current capstone implementation.** No BM25,
+   hybrid retrieval or retrieval comparison will be built.
+2. **Retrieval-recall benchmarking and the 95% recall condition are removed
+   from the evaluation scope.** The evaluation still checks citation
+   validity (AI citations within the retrieved set, SoW AC-4) and evidence
+   grounding.
+3. The evaluation framework (docs/evaluation_framework_design.md) runs every
+   case through the production path (FastAPI endpoint, JWT, RBAC, local MCP
+   v2 server). Production changes are limited to evidence capture and a
+   controlled, evaluation-only data override that is refused on Lambda.
+4. Mocked results and rule-based fallbacks never pass a case that requires the
+   model; such cases are `inconclusive` and make the gate invalid.
+5. Instructor labels are preserved verbatim. Synthetic labels are derived from
+   documented requirements; project approval is recorded separately from
+   instructor or client approval. Mocked validator cases are a separate suite
+   and are not counted among the 150 acceptance cases.
+
+### Consequences
+
+- DEC-011's revisit trigger cannot be checked by this project; the RTM keeps
+  DEC-011 as a deviation requiring business clarification.
+- Retrieval quality is visible only through citation validity and grounding.
+- The acceptance dataset, the remaining scorers (assertions, latency, cost,
+  determinism) and CI integration are later steps.

@@ -1,0 +1,12 @@
+{
+  "dataset_version": "acceptance-150-1.0",
+  "created": "2026-11-30",
+  "description": "22 instructor-labelled Appendix B cases (labels verbatim) + 128 project-derived synthetic cases (labels PROJECT-APPROVED 2026-11-30, not instructor-approved), with their fixtures and the label approval record.",
+  "files": {
+    "instructor_w1_w2.jsonl": "ca5872ba590e3f3e43a0f195d61cb2d01907edcc5e76f2e5503b2563f7d652de",
+    "acceptance_150.jsonl": "66eead89ce723ff8c7cffab088c08dd2a3591aae6cd863661a01983439799e87",
+    "../fixtures/w1_reconstructed.json": "74a5dc268d33fe9c62477b8589327494783a1b3f35f16e8105a666f91b701394",
+    "../fixtures/synthetic_v1.json": "bbb87ba1cd31b49f7bf5b2226fb93b60ae6cdb3835417e2f7c16f6e6db6fac23",
+    "label_approval_record.json": "2e8bf67bd2d3d22e3325a2fe6edb8e17752883ba481c500f8903c90eae0aa3ea"
+  }
+}
