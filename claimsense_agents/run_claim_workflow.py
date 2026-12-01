@@ -12,6 +12,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from agents import Runner
 
+from claimsense_agents.agent_executor import run_on_agent_thread
 from claimsense_agents.document_reader_agent import document_reader_agent
 
 from claimsense_agents.fraud_siu_agent import fraud_siu_agent
@@ -297,13 +298,18 @@ def _call_agent(agent, prompt, calls: list):
     that are not real (e.g. from a test double) are recorded as missing."""
     entry = {"agent": agent.name, "requested_model": agent.model if isinstance(agent.model, str) else None,
              "status": "failed", "response_ids": [], "input_tokens": None, "output_tokens": None,
-             "latency_ms": None}
+             "latency_ms": None, "queue_wait_ms": None, "execution_ms": None}
     calls.append(entry)
     started = time.perf_counter()
+    timing = {}
     try:
-        result = Runner.run_sync(agent, prompt)
+        # Step 5.7B.1: on the dedicated agent thread, so every call uses the
+        # same event loop as the SDK's shared HTTP client (ADR-020).
+        result = run_on_agent_thread(Runner.run_sync, agent, prompt, timing=timing)
     finally:
         entry["latency_ms"] = round((time.perf_counter() - started) * 1000, 1)
+        # Step 5.7B.2: time waiting for the agent thread vs time in the call.
+        entry["queue_wait_ms"], entry["execution_ms"] = timing.get("queue_wait_ms"), timing.get("execution_ms")
     responses = getattr(result, "raw_responses", None)
     input_tokens = output_tokens = 0
     counted = False
@@ -508,9 +514,11 @@ def cli_main(argv=None) -> int:
     import sys
     import uuid
 
+    from claimsense_agents import disable_sdk_tracing
     from mcp_client.client import MCPToolError
     from services.request_context import request_context
 
+    disable_sdk_tracing()  # Step 5.7B.2: no SDK trace export to OpenAI (ADR-021).
     argv = sys.argv[1:] if argv is None else argv
     claim_id = argv[0] if argv else "CLM-2024-1800"
     token = os.environ.get("CLAIMSENSE_ACCESS_TOKEN")

@@ -869,3 +869,291 @@ complexity.
 - Retrieval quality is visible only through citation validity and grounding.
 - The acceptance dataset, the remaining scorers (assertions, latency, cost,
   determinism) and CI integration are later steps.
+
+---
+
+## ADR-020 — Dedicated Agent Thread for the OpenAI Agents SDK (Event Loop and HTTP Client Lifecycle)
+
+**Date:** December 1, 2026\
+**Status:** Accepted (Step 5.7B.1). Reliability fix; no change to business
+rules, prompts, agents, retrieval, recommendation logic, evaluation labels
+or scoring.
+
+### Defect
+
+Live evaluation 5.7A (commit 8f2b99a, 150 cases, single repeat) failed 63 of
+the 127 cases that ran agents with `RuntimeError: <asyncio.locks.Event> is
+bound to a different event loop`. Every failure happened at the first agent
+call of a claim. 34 of those cases required the model and became
+`inconclusive`; the other 29 reached their expected outcome through the
+rule-based fallback.
+
+### Root cause
+
+- The OpenAI Agents SDK (0.22.3) sends every model call through one
+  process-wide async HTTP client (`agents.models.openai_provider.shared_http_client`).
+  Its pooled keep-alive connections, and the asyncio primitives inside them,
+  are bound to the event loop that first used them.
+- `Runner.run_sync()` runs on the calling thread's default event loop, creates
+  one when none is set, and deliberately leaves it open.
+- `run_claim_workflow` first calls `asyncio.run(get_claim_data(...))` for MCP.
+  When it finishes, `asyncio.run` closes its loop and resets the thread's
+  default loop to `None`. The next `run_sync` therefore created a new loop for
+  every claim.
+- Claim *n* pooled a connection bound to loop *n*. Claim *n+1* reused it from
+  loop *n+1* and failed. The failure discarded that connection, so claim *n+2*
+  succeeded again. That is why the failures alternated (about half the cases)
+  and were worse under concurrency (2 of 16 succeeded in a reproduction).
+- Each claim also left an event loop that was never closed: about 3.5 file
+  descriptors, reclaimed only when the garbage collector happened to run.
+- The CLI was unaffected because it runs one claim per process.
+
+### Decision
+
+Every agent call runs on one long-lived, dedicated worker thread that owns a
+single event loop for its whole life
+(`claimsense_agents/agent_executor.py`; `_call_agent` calls
+`run_on_agent_thread(Runner.run_sync, agent, prompt)`):
+
+- The shared HTTP client only ever sees that loop, so pooled connections are
+  reused safely.
+- The caller blocks for its own result, and exceptions are re-raised in the
+  caller, so the existing rule-based fallback is unchanged.
+- Each call runs in an empty `contextvars.Context`: the request's user, group,
+  request id and JWT never reach the agents (DEC-005). MCP, JWT forwarding and
+  RBAC stay on the request thread, unchanged.
+- **Cleanup** (`agent_executor.shutdown()`): the SDK's shared HTTP client is
+  closed on the loop that owns it, asynchronous generators and the loop's
+  default executor are shut down, the loop is closed and the thread exits. It
+  runs from the FastAPI lifespan on shutdown and from `atexit` (CLI and any
+  other process). A call after shutdown starts a new worker. The worker is a
+  daemon thread so that interpreter exit reaches the `atexit` handler; a plain
+  `ThreadPoolExecutor` was not used because its workers are joined, and stop
+  accepting work, before `atexit` handlers run.
+
+### Alternatives considered
+
+Each option was measured against a local OpenAI-compatible server running the
+real SDK: 10 sequential claims, 16 concurrent claims on 8 threads, and file
+descriptors with no forced garbage collection.
+
+| Option | Sequential | Concurrent | Why not chosen |
+|---|---|---|---|
+| Current code | 5/10 | 2/16 | The defect. |
+| A. Fully async (`async def` endpoint, `await Runner.run`) | ok | ok, interleaved | Rewrites the workflow and the endpoint; blocking retrieval must move off the loop; about 20 test patch sites change. |
+| B1. Dedicated loop thread with `Runner.run` and `run_coroutine_threadsafe` | 10/10 | 16/16, interleaved | Correct, but moves every test patch from `Runner.run_sync` to `Runner.run`. **The upgrade path** if agent calls must run in parallel. |
+| **B2. Dedicated agent thread (chosen)** | 10/10 | 16/16, queued | Smallest change; all existing patches keep working. |
+| C. New HTTP client per claim | 10/10 | 16/16 | +110 file descriptors per 10 claims: the client cannot be closed cleanly inside `run_sync`. |
+| D. Shared client with keep-alive disabled | 10/10 | 15/16 (ValueError) | Still shares objects across loops under concurrency. |
+
+### Consequences and limitation
+
+- **Agent calls are serialised.** Concurrent requests run authentication,
+  RBAC and MCP in parallel, but their model calls wait in one queue. The
+  measured queue wait grows linearly with the number of claims in flight. With
+  250 ms of simulated model latency per call (4 calls per claim):
+
+  | Claims in flight | Queue wait, average | Queue wait, maximum | Slowest agent stage |
+  |---|---|---|---|
+  | 1 | 0 s | 0 s | 1.4 s |
+  | 2 | 0.26 s | 0.30 s | 2.4 s |
+  | 5 | 1.04 s | 1.19 s | 5.9 s |
+  | 10 | 2.34 s | 2.69 s | 11.9 s |
+
+  Live run 5.7A measured a 5.07 s average and a 12.9 s p95 claim latency with
+  one claim at a time. So **k simultaneous claims make the last one wait
+  roughly (k − 1) × its agent time** (for example, about 45 s for the 10th of
+  10 simultaneous average claims). The average monthly volume (about 3,900
+  claims) **does not guarantee acceptable peak latency**: bursts, such as the
+  start of a shift or a batch re-run, queue. The AC-10 p95 latency target is
+  defined for the evaluation's one-at-a-time runner and does not cover
+  concurrent load. If peak concurrency matters, move to B1 (same loop, calls
+  interleaved) or to a small pool of agent threads, each owning its own loop
+  and client. Either needs a new decision.
+- `agent_executor.stats()` reports calls and queue wait (average and maximum)
+  for observability.
+- The standalone single-agent demo scripts (`run_document_reader_workflow.py`,
+  `run_coverage_workflow.py`, `run_fraud_siu_workflow.py`) make one call per
+  process and are unchanged.
+- The SDK's private module global `_http_client` is read and reset at
+  shutdown. An SDK upgrade must re-check this, and
+  `tests/test_agent_event_loop.py` would fail if it changes.
+
+### Regression evidence
+
+`tests/test_agent_event_loop.py` runs the real SDK, workflow, stdio MCP server,
+JWT and RBAC against a local OpenAI-compatible server
+(`tests/support/fake_openai.py`, keep-alive on, tracing off). No OpenAI call
+is made.
+
+- **Test 1a** reproduces the original error on the old call path.
+- **Test 1b:** 6 sequential claims complete, all on one connection.
+- **Test 2:** the API path runs sequentially, and lifespan shutdown releases
+  the client, the loop and the thread.
+- **Test 3:** 6 concurrent claims plus 2 unauthorised requests. Results,
+  response ids and MCP audit records are isolated per request. The 403s reach
+  neither MCP nor the model. Model calls never overlap, and the queue wait is
+  measured.
+- **Test 4:** over 20 further claims, file descriptors, event loops and
+  threads do not grow. Warm-up allocates exactly one loop, and shutdown
+  returns to the baseline.
+- **Test 5:** no request identity or JWT reaches the agent thread; errors reach
+  the fallback without poisoning the thread; an MCP refusal makes no model
+  call.
+- **Test 6:** the CLI exits 0, and `atexit` closes the client and the loop and
+  stops the thread.
+
+### Addendum (Step 5.7B.2): shutdown/restart race fixed; timing; private SDK dependency
+
+**Race found in review.** In the 5.7B.1 version, `shutdown()` released its
+lock before stopping the old worker. A call arriving during shutdown could
+therefore start a new worker while the old one was still finishing calls and
+closing the SDK's shared HTTP client (a process-wide global). Two loops then
+used one client, and the old worker's cleanup closed a client the new worker
+was using.
+
+A scratch stress test reproduced it with the real SDK against the local
+server: 4 threads × 25 agent calls while another thread called `shutdown()`
+every 5 ms. With the 5.7B.1 logic the run **hung in 3 of 3 attempts**: an
+agent call blocked forever inside `Runner.run_sync` on a broken pooled
+connection.
+
+**Fix.** Worker creation and shutdown share one lifecycle lock. `shutdown()`
+holds it until the old worker has finished its queued calls and its cleanup,
+so at most one agent thread (one loop, one client) exists at a time:
+
+- Calls queued before shutdown complete.
+- Calls made during shutdown wait, then run on a new worker.
+- If an agent call outlives the shutdown timeout, the next worker waits for
+  that thread to finish before it starts. This favours correctness over
+  availability, and is bounded by the SDK's request timeout.
+- Statistics use a separate lock, so a worker that is finishing its queue
+  never waits on the lifecycle lock.
+
+With the fix the same stress test completed 100 of 100 calls with no errors,
+in 2 of 2 attempts. `tests/test_tracing_and_lifecycle.py` keeps a smaller
+version of it (4 × 8 calls with a shutdown every 10 ms) plus a
+shutdown-timeout test.
+
+**Timing.** `run_on_agent_thread(..., timing=dict)` returns each call's
+`queue_wait_ms` and `execution_ms`, also on failure. The workflow records
+both on every model call next to `latency_ms`, and evaluation reports
+include them (ADR-022).
+
+**Private SDK dependency** (re-check on every `openai-agents` upgrade; pinned
+`0.22.3`):
+
+1. The module global `agents.models.openai_provider._http_client` is read,
+   closed on its loop and reset to `None` at shutdown.
+2. `Runner.run_sync()` reuses the calling thread's open default event loop
+   (documented SDK behaviour, relied on rather than private).
+
+`test_private_sdk_dependency_of_adr_020_is_still_there` fails if the version
+or the global changes, and the lifecycle tests fail if the behaviour changes.
+In-process code that drives the SDK outside the agent thread (none in the
+application; the single-agent demo scripts run in their own processes) would
+share that global and is not supported.
+
+---
+
+## ADR-021 — OpenAI Agents SDK Tracing Disabled
+
+**Date:** December 1, 2026\
+**Status:** Accepted (Step 5.7B.2). Prerequisite for the next live
+evaluation (RTM G-25).
+
+### Context
+
+The OpenAI Agents SDK records a trace for every agent run: agent inputs,
+outputs and spans. By default it exports them to OpenAI's trace store
+(`https://api.openai.com/v1/traces/ingest`) unless tracing is switched off.
+A Step 5.7B.1 test with a fake key logged a tracing 401, which shows the
+exporter was active, so live run 5.7A very likely sent its synthetic prompts
+and outputs to OpenAI's trace store. SoW §6 says model inputs and outputs are
+not retained beyond the request.
+
+### Decision
+
+1. Tracing is switched off in code, not left to the environment.
+   `claimsense_agents/__init__.py` calls `set_tracing_disabled(True)` the
+   first time any agents module is imported, before any agent can run. The
+   API (at startup), the CLI (`cli_main`) and the evaluation runner
+   (`run_cases`) also call `disable_sdk_tracing()` explicitly.
+2. The SDK gives a programmatic setting precedence over
+   `OPENAI_AGENTS_DISABLE_TRACING`, so setting that variable to `false` cannot
+   switch tracing back on.
+3. Our own records are unaffected because they do not use SDK tracing: the
+   access and MCP audit logs, the decision log, and the evaluation evidence
+   (response ids, token usage, latency, queue wait and execution time).
+
+### Verification
+
+`tests/test_tracing_and_lifecycle.py` runs the real API, CLI and evaluation
+paths in separate processes with `OPENAI_AGENTS_DISABLE_TRACING=false`, a
+local spy processor and a counting stand-in for the SDK's OpenAI exporter.
+Agents run through the SDK against the local OpenAI-compatible server.
+Traces, spans and exports are all 0. A control run with tracing re-enabled
+shows the probe does see traces.
+
+### Consequences
+
+- OpenAI's trace dashboard shows nothing for this application. Debugging
+  relies on our own logs and evaluation reports.
+- Data already exported by run 5.7A is not affected by this change.
+  Deleting it from OpenAI's trace store, if required, is a separate action
+  for the account owner.
+
+---
+
+## ADR-022 — Evaluation Report Metric Definitions (eval-report-1.2)
+
+**Date:** December 1, 2026\
+**Status:** Accepted (Step 5.7B.2). Definitions only: the instructor
+thresholds, labels, scoring checks and business rules are unchanged.
+
+### Context
+
+Live run 5.7A exposed reporting defects:
+
+- Checks on inconclusive (fallback) cards were counted as gate failures: 2
+  figure and 5 senior-confirmation "failures".
+- The validator rejection rate counted only text violations: 1 of 64
+  (1.6%), although 25 analyses had been rejected.
+- Cost per claim averaged in zero-cost fallbacks.
+- The report did not say why the AI recommended review, or why an analysis
+  was rejected.
+
+### Decision
+
+The full definitions are in `docs/evaluation_framework_design.md` §5a.
+
+1. **Verified vs unverified checks.** A check counts as a verified failure
+   only on a conclusive case. On an inconclusive case it is unverified and
+   reported separately. A check-based metric is `fail` with any verified
+   failure, otherwise `unverified` (invalid for the gate, never `pass`) when
+   any eligible case carrying it is inconclusive.
+2. **Official pass rates** keep inconclusive cases in the denominator as not
+   passed. The conclusive-only rate is informational.
+3. **Validator rejection rate** = (analyses with status `invalid_output`, plus
+   structural output failures) ÷ (analyses whose model output reached the
+   deterministic checks).
+4. **Cost.** The report gives the total and three averages (all requests,
+   model-executed requests, completed model-assisted analyses). The $0.20
+   architecture warning uses the completed model-assisted average.
+5. **Diagnostics.** The report records structured concern codes, rejection
+   categories, failure classes, failed calls and fallbacks, and agent queue
+   wait vs execution time, using codes only. Since Step 5.7B.3A codes must be
+   on an explicit allowlist (fixed codes, agent enum values from the typed
+   output models, exception class names, `DOC-ddddd` document ids); anything
+   else is reported as `unrecognised_code`.
+6. **Privacy check.** It runs before a report is built and again before it is
+   written. Any credential-like value, the configured key, an e-mail address
+   or a known personal name stops the report.
+
+### Consequences
+
+- A run with inconclusive cases can no longer show a check-based metric as
+  `fail` (or `pass`) on unverified evidence. It is invalid until those cases
+  are conclusive.
+- The 5.7A report is preserved unchanged (1.1 definitions). Its figures are
+  not comparable with 1.2 reports without re-running.

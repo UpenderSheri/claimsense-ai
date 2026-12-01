@@ -116,6 +116,9 @@ def run_cases(cases, mode: str, *, allow_live: bool = False, workdir=None, repea
     """Run every case `repeats` times. In live mode the run refuses to start
     when the estimated cost exceeds `budget_usd`, and stops once the measured
     cost reaches it; the remaining cases are recorded as not run."""
+    from claimsense_agents import disable_sdk_tracing
+
+    disable_sdk_tracing()   # Step 5.7B.2: no SDK trace export to OpenAI (ADR-021)
     if mode not in MODES:
         raise RunnerError(f"unknown mode {mode!r}")
     if repeats < 1:

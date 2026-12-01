@@ -6,14 +6,27 @@ nothing is written to logs/, and there are no interactive prompts.
 """
 
 import json
+import os
 import secrets
 
 import pytest
+
+# Step 5.7B.2: the test suite can never reach real OpenAI, whatever the shell
+# or .env holds. Set before any test module imports the application, whose
+# load_dotenv() never overrides variables that are already set.
+os.environ["OPENAI_API_KEY"] = "test-key-not-real"
+os.environ["OPENAI_BASE_URL"] = "http://127.0.0.1:9"
 from fastapi.testclient import TestClient
 
 from services.auth import hash_password
 
 TEST_USERS = ["alice", "bob", "carol", "david", "eve"]
+
+
+@pytest.fixture(autouse=True)
+def _decision_log_out_of_logs(tmp_path, monkeypatch):
+    """Step 5.7B.2: no test writes to the real logs/claim_audit.jsonl."""
+    monkeypatch.setattr("services.audit_logger.AUDIT_FILE", tmp_path / "decision_log.jsonl")
 
 
 @pytest.fixture

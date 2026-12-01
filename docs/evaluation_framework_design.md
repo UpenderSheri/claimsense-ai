@@ -153,10 +153,11 @@ per-claim estimate exceeds it, and stops when the measured cost reaches it
 change (which requires re-evaluation).
 
 **Quality gate (`claimsense_eval/gate.py`):** every mandatory metric is
-`pass`, `fail` or `missing`; a missing metric makes the run
-`invalid_for_gate` (a **partial baseline**), never a pass. Only a clean,
-committed, live run with no inconclusive acceptance case and every mandatory
-metric measured is a **final acceptance** report (`pass` or `fail`).
+`pass`, `fail`, `unverified` or `missing`; a missing or unverified metric
+makes the run `invalid_for_gate` (a **partial baseline**), never a pass. Only
+a clean, committed, live run with no inconclusive acceptance case and every
+mandatory metric measured and verified is a **final acceptance** report
+(`pass` or `fail`). Verified and unverified checks are defined in §5a.
 
 | Mandatory metric | Threshold | Source |
 |---|---|---|
@@ -174,9 +175,9 @@ metric measured is a **final acceptance** report (`pass` or `fail`).
 | Same decision and figures across runs | 0 inconsistent | SoW contract §4 |
 | Security cases, when present | 100% | SoW AC-5 |
 
-**Warnings (not acceptance criteria):** cost per claim > $0.20 (architecture
-target) or not measured; output-validator rejection rate > 2% (SoW R1 early
-warning).
+**Warnings (not acceptance criteria):** cost per completed model-assisted
+analysis > $0.20 (architecture target) or not measured; validator rejection
+rate > 2% (SoW R1 early warning). Both are defined in §5a.
 
 **Counting:** only `acceptance` cases with an instructor label or a
 project-approved synthetic label count; validator (mocked) cases and
@@ -196,6 +197,115 @@ actual, checks, reasons, engine, validation violations, retrieved and cited
 clause ids, latency, model calls, response-id counts and tokens, aggregates
 and the gate verdict. No JWTs, prompts, document text or model prose.
 Non-live reports carry the banner "NOT A LIVE MODEL EVALUATION".
+
+Since Step 5.7B.2 (`eval-report-1.2`) each case also records its AI concern
+codes and their categories, validation rejections (code, agent, category),
+the analysis failure class, failed model calls, and the agent queue wait and
+execution time; the aggregates add the validator rejection numerator and
+denominator, rejection and concern counts, failure and fallback counts, the
+cost breakdown and agent timing percentiles (§5a). Reports written before
+5.7B.2 (for example the 5.7A live report `reports/live-r1-20261201T011140Z`)
+are kept unchanged as historical evidence; they use the 1.1 definitions.
+
+## 5a. Report metric definitions (Step 5.7B.2, ADR-022)
+
+**Verified vs unverified checks.** A case is *conclusive* when its status is
+`pass` or `fail`, and *inconclusive* when the model evidence is missing, a
+rule-based fallback answered a model-required case, or the case did not run.
+A check result (figures, senior confirmation, false approve, confirmation
+line, citations, grounding, fraud routing, state change) is **verified** only
+on a conclusive case. On an inconclusive case the card did not come from the
+system under evaluation, so its check results are **unverified**: reported
+separately (`unverified_cases`, `unverified_failures`,
+`unverified_case_ids`), never counted as failures and never as passes. A
+check-based metric is `fail` when any verified failure exists, otherwise
+`unverified` when any eligible case carrying the check is inconclusive (the
+run is then invalid for the gate), otherwise `pass`. Example: live run 5.7A
+reported 2 figure and 5 senior-confirmation "failures" that came from
+fallback cards; under these definitions they are unverified.
+
+**Official pass rates are not improved by excluding cases.** AC-2 (overall,
+clear, edge), the AC-3 claim types, the AC-7 adversarial slice and AC-5 keep
+inconclusive cases in the denominator as not passed. The conclusive-only
+rate is reported as `conclusive_rate_informational` and never used by the
+gate. Thresholds are unchanged.
+
+**AI concern codes.** Each card's `additional_concerns` (fixed vocabulary
+emitted by `recommendation_policy` and `output_validator`) is reported per
+case as `ai_concerns`, grouped into `concern_categories`: `document_evidence`,
+`coverage_agent`, `fraud_agent`, `final_agent`, `input_injection_flag`,
+`validation_rejection`, `ai_failure`, `not_run`, `policy_exception`, `other`.
+The aggregates count codes and categories over all cards, and separately
+over cards recommending `flag_review` or `route_specialist` (why the system
+recommended review or escalation).
+
+**Validation rejections.** Categories: `citation` (invalid coverage/final
+citations, unsupported clause references), `financial` (an amount that is
+not a dossier value), `security` (sensitive data, another claim's or
+policy's id, a document outside the inventory), `authority` (a decision or
+payment claimed as made, human review disclaimed), `structural` (the model
+output failed the agent's structured output type: `ModelBehaviorError`,
+`ValidationError`, `JSONDecodeError`), `retrieval` and `other` (any code not
+yet categorised; nothing is dropped).
+
+**Validator rejection rate** = rejected / reached, over HTTP-200 cards (each
+repeat counts):
+
+- *Denominator (reached validation):* AI analyses whose model output was judged
+  by the deterministic checks (`ai_analysis_status` `validated`,
+  `invalid_output` or `incomplete`), plus analyses whose output failed its
+  structured type.
+- *Numerator (rejected):* status `invalid_output` (any output-validator
+  violation or invalid citation) plus structural output failures.
+- *In neither:* analyses not run (rules decided alone) and transport or
+  runtime failures (no output to judge; reported as failures).
+
+Before 5.7B.2 only text violations were counted (5.7A: 1 of 64 = 1.6%,
+although 25 analyses had been rejected); that count remains available as
+`text_violation_analyses`.
+
+**Failures and fallbacks.** Failure classes come from the exception type name
+only: `transport` (OpenAI/network errors), `structural` (see above),
+`runtime` (anything else, e.g. the 5.7A event-loop `RuntimeError`). Reported:
+model calls, failed calls by class, rule-based fallback cards by type and
+class, and the analysis status distribution.
+
+**Cost** (live runs only; token usage × `evals/config/pricing.json`,
+embeddings estimated, no cached-input discount):
+
+| Field | Definition |
+|---|---|
+| `cost_usd_total` | Total recorded usage cost of all requests in the run |
+| `cost_avg_all_requests_usd` | Total ÷ all HTTP requests issued (403s and rule-only cards included) |
+| `cost_avg_model_executed_usd` | Average over requests with at least one model call (completed or failed) |
+| `cost_avg_completed_model_assisted_usd` | Average over cards whose AI analysis completed and was validated |
+| `cost_per_claim_usd` | Same as the previous row; used for the $0.20 architecture warning, so zero-cost fallbacks do not lower it |
+
+**Agent timing.** Each model call records `queue_wait_ms` (waiting for the
+single agent thread, ADR-020) and `execution_ms` (running the SDK call);
+`latency_ms` is the total seen by the workflow. Per case they are summed;
+the aggregates report samples, p50, p95, max and total for each. Cards from
+before 5.7B.2 have no split (`null`).
+
+**Privacy.** Reports contain ids, codes, figures and measurements only: no
+JWTs, API keys, prompts, document text, model prose, raw model outputs or
+personal names. Codes are checked against an explicit **allowlist** (Step
+5.7B.3A, `claimsense_eval/diagnostics.py`): the fixed concern, violation and
+policy-exception codes; agent recommendation values read from the agents'
+typed output models; exception class names; injection-flag fields
+(`incident_description`, `damage_description`, `document:DOC-ddddd`). Anything
+else becomes `unrecognised_code`, so model-generated text cannot reach a
+report through a code field, and a test checks that every code literal in the
+application source is on the list. Before a report is built and again before it is
+written, the full text is scanned for JWTs, bearer tokens, OpenAI-style keys,
+the configured API key, e-mail addresses and the personal names known for
+the cases (policyholders, users); any hit stops the report (nothing is
+written) and the error names only the kind of value found.
+
+**Live-run environment.** For a permitted live run (`--mode live
+--allow-live`), `python -m claimsense_eval` loads the project `.env` before
+the runner checks for `OPENAI_API_KEY` (existing variables win; the key is
+never printed). Agents SDK tracing is off on every path (ADR-021).
 
 ## 6. CI integration (later; CI unchanged in Step 5.4B)
 

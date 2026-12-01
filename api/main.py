@@ -11,6 +11,7 @@ Order of checks on the protected endpoint (fail closed, all audited):
 MCP stays internal: it is reached only through run_claim_workflow().
 """
 
+import asyncio
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -22,6 +23,7 @@ load_dotenv()
 from fastapi import Depends, FastAPI, HTTPException, Request, status  # noqa: E402
 from fastapi.security import OAuth2PasswordRequestForm  # noqa: E402
 
+from claimsense_agents import agent_executor, disable_sdk_tracing  # noqa: E402
 from claimsense_agents.run_claim_workflow import run_claim_workflow  # noqa: E402
 from mcp_client.client import MCPToolError  # noqa: E402
 from services.access_audit import log_access_event  # noqa: E402
@@ -47,7 +49,11 @@ MCP_DENIALS = {"UNAUTHENTICATED", "FORBIDDEN"}
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     get_jwt_secret()  # Fail fast at startup if CLAIMSENSE_JWT_SECRET is missing/weak.
+    disable_sdk_tracing()  # Step 5.7B.2: no SDK trace export to OpenAI (ADR-021).
     yield
+    # Step 5.7B.1: close the agent HTTP client on its own loop, close the
+    # loop and stop the agent thread (blocking work, so off the server loop).
+    await asyncio.to_thread(agent_executor.shutdown)
 
 
 app = FastAPI(title="ClaimSense AI API", lifespan=lifespan)
@@ -137,7 +143,8 @@ def login(request: Request, form: OAuth2PasswordRequestForm = Depends()):
 
 
 # Sync (def) on purpose: FastAPI runs it in a worker thread, where the
-# Milestone 3 workflow can call asyncio.run() and Runner.run_sync().
+# Milestone 3 workflow can call asyncio.run() (MCP). Agent calls are handed
+# to the dedicated agent thread (claimsense_agents/agent_executor.py).
 @app.post("/claims/{claim_id}/recommendation")
 def claim_recommendation(
     claim_id: str,

@@ -1,6 +1,9 @@
 """Command line: python -m claimsense_eval --dataset FILE.jsonl --mode deterministic [--out DIR]
 
 Live mode calls OpenAI and also needs --allow-live (and OPENAI_API_KEY).
+For a permitted live run the project's .env is loaded BEFORE the runner checks
+for the key (Step 5.7B.2); existing environment variables win, and the key is
+never printed.
 Exit codes: 0 = no case failed, 1 = at least one case failed or the gate
 failed, 2 = the run could not start.
 """
@@ -9,10 +12,18 @@ import argparse
 import sys
 from datetime import datetime, timezone
 
-from claimsense_eval.loader import DatasetError, load_dataset
+from claimsense_eval.loader import PROJECT_ROOT, DatasetError, load_dataset
 from claimsense_eval.report import build_report, write_report
 from claimsense_eval.runner import MODES, RunnerError, run_cases
 from claimsense_eval.scoring import score_case
+
+ENV_FILE = PROJECT_ROOT / ".env"
+
+
+def load_environment() -> None:
+    """Load .env without overriding variables already set; prints nothing."""
+    from dotenv import load_dotenv
+    load_dotenv(ENV_FILE, override=False)
 
 
 def main(argv=None) -> int:
@@ -25,6 +36,8 @@ def main(argv=None) -> int:
     parser.add_argument("--budget", type=float, default=None, help="USD ceiling for live runs (default: config)")
     args = parser.parse_args(argv)
 
+    if args.mode == "live" and args.allow_live:
+        load_environment()      # only for a permitted live run; the key itself is never printed
     started = datetime.now(timezone.utc)
     try:
         dataset = load_dataset(args.dataset)
