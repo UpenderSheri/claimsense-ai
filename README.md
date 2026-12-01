@@ -302,7 +302,7 @@ names, VINs, claim text, JWTs, Argon2 hashes, API keys and known secrets
 OPENAI_API_KEY=test-key-not-real OPENAI_BASE_URL=http://127.0.0.1:9 python -m pytest tests/ -q
 ```
 
-**1504 passed** (GitHub Codespaces, Python 3.14). Tests create their own
+**1555 passed** (GitHub Codespaces, Python 3.14; Step 5.7B.3B). Tests create their own
 temporary JWT secrets, credentials and audit files; agents and RAG are mocked;
 the OpenAI variables above make any unmocked call fail locally. Coverage
 includes: 401 cases (missing, expired, forged, `alg: none`, wrong issuer),
@@ -314,8 +314,35 @@ the 22 instructor labels (rules only), every rules + AI combination with
 mocked agents, output validation, the renewal exception, OCR suppression at
 the MCP server, contract v2 compatibility, senior confirmation, the decision-log
 privacy check and all 100 access labels against the contract rules. These are
-software tests; model behaviour is measured by the evaluation suite (not yet
-built).
+software tests; model behaviour is measured by the evaluation suite
+(`python -m claimsense_eval`, see `docs/evaluation_framework_design.md`).
+
+### Live integration smoke test (Step 5.7B.3A)
+
+`scripts/live_integration_smoke.py` checks the whole application path in one
+process: 1 + 5 sequential + 3 concurrent authorized claims, 1 unauthorized
+request, then graceful shutdown. It checks HTTP statuses, event-loop and
+HTTP-client lifecycle, provider response ids, request and RBAC isolation, that
+the unauthorized request reaches neither MCP nor the model, that SDK tracing is
+off, shutdown cleanup, bounded resources, queue-wait and execution timing, the
+budget and evidence privacy. It tests integration, not AI quality.
+
+```bash
+# No network, no cost: the local simulated OpenAI server (retrieval fixed).
+python scripts/live_integration_smoke.py --simulate
+
+# REAL OpenAI calls (about $0.01-0.02 per run; needs a clean committed tree and
+# OPENAI_API_KEY in the environment or .env; the key is never printed):
+python scripts/live_integration_smoke.py --allow-live --budget 1.00 [--out DIR]
+```
+
+Evidence goes to `reports/smoke-<UTC timestamp>/` (git-ignored; `--out` must
+not exist): `smoke.json` (checks, codes, timings, costs; no prompts, model
+prose, document text, tokens or names), `console.log`, and this run's own
+`access_audit.jsonl` and `decision_log.jsonl`. The real `logs/` are never
+written. Exit code 0 means every check passed, 1 a check failed, and 2 the
+run did not start (no mode, budget too low, `--out` exists, dirty tree or no
+key).
 
 ## AWS Lambda deployment
 
