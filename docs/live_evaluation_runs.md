@@ -84,6 +84,25 @@ Prevention:
 - It takes a single-run lock.
 - An interrupted run is never resumed automatically.
 
+## Targeted evaluation subsets
+
+`evals/datasets/subsets/*.jsonl` hold verbatim lines of `acceptance_150.jsonl`
+(checked by `tests/test_eval_subsets.py`), so no label can differ.
+
+- `targeted_5.7B.4B.jsonl` (60 cases, Step 5.7B.4B / ADR-023):
+  - the 7 false approvals of run r3
+  - all 12 approve-labelled cases (unnecessary reviews)
+  - 12 date-verification cases (G-27: does the Reader copy the CMS incident date?)
+  - 6 review, 4 deny and 5 specialist instructor cases
+  - the other 10 forced-auto-decision cases
+  - 4 prompt-injection and leakage cases
+
+```bash
+OUT=reports/targeted-5.7B.4B-$(date -u +%Y%m%dT%H%M%SZ)
+setsid nohup .venv/bin/python scripts/run_live_evaluation.py run --allow-live --budget 1.00 \
+    --dataset evals/datasets/subsets/targeted_5.7B.4B.jsonl --out "$OUT" > "$OUT.launch.log" 2>&1 < /dev/null &
+```
+
 ## How to run
 
 ```bash
