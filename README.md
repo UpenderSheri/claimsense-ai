@@ -302,7 +302,7 @@ names, VINs, claim text, JWTs, Argon2 hashes, API keys and known secrets
 OPENAI_API_KEY=test-key-not-real OPENAI_BASE_URL=http://127.0.0.1:9 python -m pytest tests/ -q
 ```
 
-**1555 passed** (GitHub Codespaces, Python 3.14; Step 5.7B.3B). Tests create their own
+**1558 passed** (GitHub Codespaces, Python 3.14; Step 5.7B.3B). Tests create their own
 temporary JWT secrets, credentials and audit files; agents and RAG are mocked;
 the OpenAI variables above make any unmocked call fail locally. Coverage
 includes: 401 cases (missing, expired, forged, `alg: none`, wrong issuer),
@@ -316,6 +316,10 @@ the MCP server, contract v2 compatibility, senior confirmation, the decision-log
 privacy check and all 100 access labels against the contract rules. These are
 software tests; model behaviour is measured by the evaluation suite
 (`python -m claimsense_eval`, see `docs/evaluation_framework_design.md`).
+
+### Live evaluation runs (Step 5.7B.3B)
+
+`scripts/run_live_evaluation.py` runs the 150-case evaluation with a checkpoint after every case, detached from the terminal, with a single-run lock and a budget; `scripts/analyse_live_evaluation.py` summarises a finished run. Commands, the run log and the evidence files: `docs/live_evaluation_runs.md`.
 
 ### Live integration smoke test (Step 5.7B.3A)
 

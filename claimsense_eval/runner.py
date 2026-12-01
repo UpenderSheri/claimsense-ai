@@ -112,10 +112,14 @@ def _state_hashes(data_file: Path) -> tuple:
 
 
 def run_cases(cases, mode: str, *, allow_live: bool = False, workdir=None, repeats: int = 1,
-              budget_usd: float | None = None, pricing: dict | None = None) -> list[CaseOutcome]:
+              budget_usd: float | None = None, pricing: dict | None = None,
+              on_outcome=None) -> list[CaseOutcome]:
     """Run every case `repeats` times. In live mode the run refuses to start
     when the estimated cost exceeds `budget_usd`, and stops once the measured
-    cost reaches it; the remaining cases are recorded as not run."""
+    cost reaches it; the remaining cases are recorded as not run.
+
+    on_outcome(case, outcome): optional callback after each case (Step 5.7B.3B:
+    incremental checkpoints, claimsense_eval/checkpoint.py)."""
     from claimsense_agents import disable_sdk_tracing
 
     disable_sdk_tracing()   # Step 5.7B.2: no SDK trace export to OpenAI (ADR-021)
@@ -162,6 +166,8 @@ def run_cases(cases, mode: str, *, allow_live: bool = False, workdir=None, repea
                 context = _context(case, data)
                 if mode == LIVE and spent >= budget:
                     outcomes.append(CaseOutcome(case.case_id, mode, 0, None, 0.0, "budget_exhausted", repeat, context))
+                    if on_outcome:
+                        on_outcome(case, outcomes[-1])
                     continue
                 headers = {"Authorization": f"Bearer {create_access_token(get_user(case.input.user))}"}
                 before, audit_lines = _state_hashes(data_file), len(read_audit(work))
@@ -176,6 +182,8 @@ def run_cases(cases, mode: str, *, allow_live: bool = False, workdir=None, repea
                     spent += cost_usd(usage_of(result), pricing) or 0.0
                 outcomes.append(CaseOutcome(case.case_id, mode, response.status_code, result, latency, None,
                                             repeat, context))
+                if on_outcome:
+                    on_outcome(case, outcomes[-1])
         return outcomes
 
 
