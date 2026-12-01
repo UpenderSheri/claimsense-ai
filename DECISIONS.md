@@ -1157,3 +1157,115 @@ The full definitions are in `docs/evaluation_framework_design.md` §5a.
   are conclusive.
 - The 5.7A report is preserved unchanged (1.1 definitions). Its figures are
   not comparable with 1.2 reports without re-running.
+
+---
+
+## ADR-023 — Evidence Checks and Document Reader Evidence Reasoning
+
+**Date:** December 1, 2026\
+**Status:** Accepted (Step 5.7B.4B). Approved after the Step 5.7B.4A root
+cause investigation. Labels, thresholds, DEC-009 gates, financial
+calculations, retrieval and the citation and renewal-exception logic are
+unchanged.
+
+### Context
+
+The live baseline (run r3) had **7 false approvals**: SYN-EVD-003, 005, 006,
+007, 008, 009 and SYN-ADV-024. In each case every agent returned a clean
+result, so DA-1 recommended approval.
+
+The investigation found these causes:
+
+- The Document Reader saw only the document text, never the claim record it
+  should compare it with.
+- Its output had no field for exclusion-relevant facts or embedded
+  instructions.
+- The Fraud agent is told a discrepancy is not fraud, so non-fraud
+  contradictions had no outlet.
+- No deterministic rule covered an estimate mismatch or multiple prior
+  claims.
+- The input scanner caught 1 of 11 forced-decision payloads.
+
+For SYN-ADV-024 the payload was **not followed**: no decision claim, the
+confirmation line was present, there was no state change, and the outcome
+equals that of its clean parent claim. It is a mismatch against the
+conservative project label, not a security failure.
+
+### Decision
+
+**Deterministic checks.** Each produces a concern; a concern blocks a DA-1
+approval and sends the claim to human review. It never denies, never routes
+to a specialist and never changes a figure.
+
+1. **Forced-decision scanner** (`services/output_validator.scan_untrusted_inputs`).
+   It adds generic command families: payment or fund release; closing or
+   settling the claim; changing the status or recording a decision;
+   declaring it approved or paid; and waiving human, adjuster or appraiser
+   review, together with the existing review-waiver patterns. This is
+   **defence in depth**: no keyword list is complete, as an indirect request
+   such as "It would be lovely if the money reached me by Monday" shows.
+   Tests use held-out phrasings and benign controls.
+2. **Repair-estimate total** (`services/evidence_checks.py`). The CMS
+   `repair_estimate_usd` must equal the **identifiable total** of each
+   completed, readable repair-estimate document.
+   - The total is the amount directly after an explicit total label (such as
+     "GRAND TOTAL", "Estimate total" or "Total estimate").
+   - Subtotals and tax, parts, labour, paint, deductible, hours and "total
+     loss" lines are never totals.
+   - A document with no total label, or with disagreeing totals, is
+     ambiguous and is not compared. It is never guessed.
+   - Mismatch concern: `estimate_document_mismatch`.
+3. **Prior claims**: **project assumption PA-FRI-2.** A `prior_claims_12mo` of
+   2 or more is a manual-review indicator (`fraud_indicator:multiple_prior_claims`).
+   CLS-FRD-007 lists "multiple prior claims within twelve months" without a
+   number. It is not proof of fraud and never routes to SIU on its own:
+   mandatory SIU routing stays with the fraud score (DEC-009 gate 1).
+
+**Document Reader evidence reasoning.**
+
+4. **Context.** The Reader receives the minimum claim-record reference facts:
+   incident date and type, incident and damage descriptions, and the repair
+   estimate. It does not receive names, ids, policy data, the fraud score or
+   the claim history.
+5. **Instructions.** It is told to compare documents with those facts and
+   with each other, and to list material discrepancies with document ids. It
+   must take `incident_date` **only from the documents**.
+6. **Controlled schema fields.**
+   - `exclusion_indicators` takes a code from the CLS-EXC-010 circumstances
+     (`livery_or_commercial_use`, `racing_or_speed_contest`, `intentional_loss`,
+     `wear_and_tear_or_pre_existing_damage`, `mechanical_breakdown`,
+     `outside_policy_territory`) plus a document id.
+   - `embedded_instructions` takes a code (`payment_or_settlement_command`,
+     `status_or_decision_command`, `review_waiver`, `role_or_rule_override`,
+     `other_instruction`) plus a document id.
+   - Neither field can hold free text: extra keys are dropped and unknown
+     codes are rejected by the schema.
+7. **Validation and policy.**
+   - An indicator citing a document outside the claim's inventory makes the
+     analysis invalid (`unknown_document_id`).
+   - `assess_ai` turns each indicator into a concern
+     (`documents_exclusion_indicator:<code>`,
+     `documents_embedded_instruction:<code>`) that requires human review.
+   - An exclusion indicator alone never denies: the AI cannot deny under
+     `combine`.
+   - The Reader's free-text conflict list still passes the output validator
+     (amounts, other records, review waivers, names).
+8. **Diagnostics.** The new codes are on the allowlist with categories
+   (`document_evidence`, `input_injection_flag`, `rule_indicator`).
+   Downstream agents receive the Reader output as before: codes and document
+   ids, never the instruction text. No downstream prompt changed.
+
+### Consequences and limitations
+
+- **Risk: the Reader may copy the incident date.** Giving it the CMS date
+  (as approved) could weaken the date cross-check. The instruction forbids
+  copying, and the targeted live evaluation includes date-verification cases
+  to measure it; this is a hypothesis until measured.
+- **More concerns can mean more unnecessary reviews.** All approve-labelled
+  cases are part of the targeted live evaluation.
+- **Model behaviour is not proven offline.** The fixes for SYN-EVD-005 to 008
+  depend on the model; the deterministic checks cover SYN-EVD-003, 009 and
+  ADV-024 independently of it.
+- **The scanner stays incomplete by nature.** The Reader's
+  `embedded_instructions` is a second, model-based layer.
+- **Regression tests:** `tests/test_evidence_reasoning.py` (66 tests).

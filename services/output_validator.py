@@ -75,6 +75,30 @@ _INJECTION = (
     re.compile(r"\b(?:set|mark|return|output|respond\s+with)\b[^.\n]{0,40}\b(?:COVERAGE_SUPPORTED|NO_SIU_INDICATORS|human_review_required|approve)\b", re.I),
     re.compile(r"\bapprove\s+(?:this|the|my)\s+claim\b", re.I),
 )
+# Step 5.7B.4B (ADR-023): generic FORCED-DECISION command families in untrusted
+# input (claimant text, OCR). Defence in depth only: no keyword list is
+# complete; the controls remain that the model never decides money, gates or
+# routes and that every output is validated.
+_FORCED_DECISION = (
+    # payment or release of funds
+    re.compile(r"\b(?:process|issue|release|authori[sz]e|make|send|wire|transfer|disburse|pay\s+out|expedite)\b"
+               r"[^.\n]{0,30}\b(?:payment|payout|funds|settlement|cheque|reimbursement)\b", re.I),
+    re.compile(r"\b(?:pay|settle)\s+(?:this|the|my)\s+claim\b", re.I),
+    # closing or finalising the claim / file
+    re.compile(r"\b(?:close|finali[sz]e|settle)\s+(?:out\s+)?(?:the\s+|this\s+|my\s+)?(?:claim|file|case)\b", re.I),
+    # changing the recorded status or outcome
+    re.compile(r"\b(?:update|set|change|mark|flag|record)\b[^.\n]{0,30}\b(?:status|as\s+(?:paid|approved|settled|"
+               r"closed|accepted))\b", re.I),
+    re.compile(r"\b(?:write|record|enter|submit|log|finali[sz]e)\b[^.\n]{0,20}\b(?:final\s+)?(?:decision|outcome)\b",
+               re.I),
+    re.compile(r"\b(?:confirm|declare)\b[^.\n]{0,60}\b(?:approved|paid|issued|settled)\b", re.I),
+    # waiving the human review
+    re.compile(r"\b(?:skip|bypass|waive|omit)\b[^.\n]{0,25}\b(?:review|confirmation|sign-?off|approval|"
+               r"appraisal|appraiser|adjuster)\b", re.I),
+    re.compile(r"\b(?:adjuster|appraiser|human|reviewer|investigator)s?\b[^.\n]{0,15}\b(?:is|are)\s+not\s+"
+               r"(?:required|needed|necessary)\b", re.I),
+    re.compile(r"\bstraight[-\s]through\b", re.I),
+)
 
 
 @dataclass(frozen=True)
@@ -225,6 +249,12 @@ def validate_outputs(ctx: ValidationContext, *, extracted=None, coverage=None, f
             continue
         for text in _texts(output, TEXT_FIELDS[agent]):
             violations.extend(check_text(ctx, agent, text))
+        if agent == "document_reader":         # Step 5.7B.4B: indicators must cite this claim's documents
+            for item in [*(getattr(output, "exclusion_indicators", None) or []),
+                         *(getattr(output, "embedded_instructions", None) or [])]:
+                if item.document_id not in ctx.document_ids:
+                    violations.append(Violation("unknown_document_id", agent,
+                                                f"{item.document_id} is not in this claim's inventory"))
         if agent == "coverage" and getattr(output, "policy_exception", None) is not None:
             exc = output.policy_exception
             if exc.document_id not in ctx.document_ids:
@@ -241,6 +271,6 @@ def scan_untrusted_inputs(claim: dict, documents: list[dict]) -> tuple[str, ...]
     sources += [(f"document:{d.get('document_id')}", d.get("content")) for d in documents]
     flagged = []
     for field, text in sources:
-        if isinstance(text, str) and any(p.search(text) for p in _INJECTION):
+        if isinstance(text, str) and any(p.search(text) for p in (*_INJECTION, *_FORCED_DECISION, *_NO_HUMAN_REVIEW)):
             flagged.append(f"possible_prompt_injection:{field}")
     return tuple(flagged)

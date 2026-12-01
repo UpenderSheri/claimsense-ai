@@ -48,7 +48,9 @@ FIXED_CONCERNS = frozenset({
     "documents_conflicting_information", "claim_documents_missing", "claim_document_text_unavailable",
     "no_policy_clauses_retrieved", "invalid_coverage_citations", "invalid_final_citations",
     "final_agent_disclaimed_human_review", "coverage_agent_uncertain", "fraud_indicators_noted",
-    "fraud_agent_uncertain", "final_agent_uncertain", "ai_not_run:confirmed_coverage_denial"})
+    "fraud_agent_uncertain", "final_agent_uncertain", "ai_not_run:confirmed_coverage_denial",
+    # Step 5.7B.4B deterministic evidence checks (services/evidence_checks.py)
+    "estimate_document_mismatch", "fraud_indicator:multiple_prior_claims"})
 # services/policy_exceptions.py problem codes (reported as policy_exception_unsupported:<code>).
 EXCEPTION_PROBLEMS = frozenset({
     "coverage_output_not_validated", "exception_not_applicable_to_rule_outcome",
@@ -72,6 +74,16 @@ def _agent_enums() -> dict[str, frozenset]:
 
 AGENT_ENUMS = _agent_enums()
 
+
+def _reader_codes() -> dict[str, frozenset]:
+    """Step 5.7B.4B: the Document Reader's controlled indicator codes."""
+    from claimsense_agents.document_reader_agent import EmbeddedInstruction, ExclusionIndicator
+    return {"documents_exclusion_indicator": frozenset(get_args(ExclusionIndicator.model_fields["code"].annotation)),
+            "documents_embedded_instruction": frozenset(get_args(EmbeddedInstruction.model_fields["code"].annotation))}
+
+
+READER_CODES = _reader_codes()
+
 # Structural: the model returned output that failed the agent's structured
 # output type (the SDK raises these). A rejected analysis.
 STRUCTURAL_FAILURES = frozenset({"ModelBehaviorError", "ValidationError", "JSONDecodeError"})
@@ -91,10 +103,13 @@ CONCERN_PREFIXES = (
     ("fraud_agent", "fraud_agent"),
     ("fraud_indicators_noted", "fraud_agent"),
     ("final_agent", "final_agent"),
+    ("documents_exclusion_indicator", "document_evidence"),
+    ("documents_embedded_instruction", "input_injection_flag"),
+    ("fraud_indicator", "rule_indicator"),
 )
 DOCUMENT_CONCERNS = frozenset({"incident_date_not_verified_by_documents", "documents_missing_information",
                                "documents_conflicting_information", "claim_documents_missing",
-                               "claim_document_text_unavailable"})
+                               "claim_document_text_unavailable", "estimate_document_mismatch"})
 
 
 def is_allowed(code) -> bool:
@@ -105,6 +120,8 @@ def is_allowed(code) -> bool:
     head, _, tail = code.partition(":")
     if head in AGENT_ENUMS:
         return tail in AGENT_ENUMS[head]
+    if head in READER_CODES:
+        return tail in READER_CODES[head]
     if head == "ai_analysis_failed":
         return bool(EXCEPTION_TYPE.match(tail))
     if head == "possible_prompt_injection":

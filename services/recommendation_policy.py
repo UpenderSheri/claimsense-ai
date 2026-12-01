@@ -169,6 +169,11 @@ def assess_ai(*, system_incident_date, extracted=None, retrieved_ids=(), coverag
             concerns.append("documents_missing_information")
         if extracted.conflicting_information:
             concerns.append("documents_conflicting_information")
+        # Step 5.7B.4B: controlled Reader indicators; each requires human review.
+        for indicator in getattr(extracted, "exclusion_indicators", None) or []:
+            concerns.append(f"documents_exclusion_indicator:{indicator.code}")
+        for instruction in getattr(extracted, "embedded_instructions", None) or []:
+            concerns.append(f"documents_embedded_instruction:{instruction.code}")
 
     if skipped:
         return AIAssessment(NOT_RUN, date_verified, tuple(concerns + [skipped]))
