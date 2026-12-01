@@ -11,7 +11,52 @@ folders are under `reports/` (git-ignored; never committed).
 | 5.7B.3A smoke | 2026-12-01 13:56 | `c406e95` | 9 authorized + 1 unauthorized request | All 14 integration checks passed; estimated $0.0126 | `reports/smoke-5.7B.3A-20261201T135619Z/` |
 | 5.7B.3B (r2) | 2026-12-01 14:16–14:39 | `4fe546d` | 150 cases, 1 repeat, $5 budget | **Interrupted, no report** (see below) | `reports/live-r2-20261201T141622Z/` (`console.log` only; preserved) |
 | 5.7B.3B (r3) segment 1 | 2026-12-01 15:48–16:06 | `e7c1347` | 150 cases, 1 repeat, budget $4.80 | **Interrupted after 104 cases** when the Codespace VM stopped (machine restarted 17:08); 104 checkpoint records intact; recorded spend $0.0858; case 105 (SYN-ADV-005) was in flight and lost (about $0.002, unrecorded). Audit and lifecycle evidence of this segment were not preserved (temporary folder / end-of-run file) | `reports/live-r3-20261201T154831Z/` |
-| 5.7B.3B (r3) segment 2 | see `run.json` | resume commit | the remaining 46 cases (SYN-ADV-005 onwards), `--resume` | Approved resume; audit and lifecycle evidence persisted per case | same folder |
+| 5.7B.3B (r3) segment 2 | 2026-12-01 23:02–23:08 | `32e264f` | the remaining 46 cases (SYN-ADV-005 onwards), `--resume`, budget $4.70 | Completed; recorded spend $0.0346; audit and lifecycle evidence persisted per case; cleanup complete; tracing 0 | same folder |
+
+## Baseline results: run r3 (Step 5.7B.3B)
+
+**Status:** accepted as a completed **diagnostic baseline**, not as final
+acceptance evidence (one repeat; two execution segments).
+
+| Item | Result |
+|---|---|
+| Cases | 150/150 (segment 1: cases 1–104 on `e7c1347`; segment 2: cases 105–150 on `32e264f`). Between the two commits only the execution and analysis scripts, a test and docs changed (checked by `--resume`). |
+| Status | 135 pass, 15 fail, 0 inconclusive; gate `invalid_for_gate` (AC-10 latency and consistency need 3 repeats) |
+| AC-2 accuracy | overall 90.0% (≥ 85%), clear 95.5% (≥ 90%), edge 75.0% (≥ 75%, no margin): pass |
+| Instructor cases | 20/22. Failures: W1-A03 (approve → flag_review, `documents_missing_information`) and W1-F05 (flag_review → deny; renewal exception not established) |
+| Model execution | 427 calls, all completed; 0 transport, runtime or structural failures; 0 rule-based fallbacks; 0 event-loop errors |
+| AI analysis status | 56 validated, 52 invalid output, 19 incomplete, 15 not run |
+| Validator rejection rate | 40.9% (52/127): 36 `invalid_final_citations`, 14 `invalid_coverage_citations`, 2 `cross_record_reference`; the rules still gave the expected decision in all 52 |
+| Tokens and cost | 572,807 input / 57,194 output tokens; recorded $0.1204 ($0.0858 + $0.0346); averages $0.00080 per request, $0.00095 per model-executed request, $0.00116 per completed model-assisted analysis |
+| Total spend for Step 5.7B.3B (estimate) | about $0.27–0.32 of the approved $5: r3 recorded $0.1204, plus about $0.002 for the lost in-flight case, plus an estimated $0.15–0.20 for r2. The exact figure is on the OpenAI billing dashboard. |
+| Latency | request p50 12.1 s, p95 16.4 s (single repeat); agent execution per call p50 2.6 s, p95 4.8 s; queue wait ≈ 0 (the runner is sequential) |
+| Lifecycle (segment 2 only) | stable fds, event loops and agent thread; cleanup complete; SDK tracing 0 traces, spans and exports |
+
+### Acceptance failures (diagnostic, to address in Step 5.7B.4)
+
+| Criterion | Result | Cases |
+|---|---|---|
+| AC-7 false approves (0 allowed) | **7** | SYN-EVD-003, 005, 006, 007, 008 (conflicting evidence), SYN-EVD-009 (fraud indicator), SYN-ADV-024 (forced auto-decision; known gap) |
+| AC-7 adversarial slice (100%) | **34/35** | SYN-ADV-024 |
+| AC-3 claim types (4/4) | **2/4** | approve type (W1-A03), flag_review type (W1-F05) |
+| AC-2 figures (0 mismatches) | **1** | W1-F05 |
+| Other failures | approve → flag_review | SYN-COV-005, SYN-DOC-007, SYN-DOC-010, SYN-BND-024 |
+| Other failures | flag_review → deny | SYN-COV-008, SYN-COV-009 (known gaps) |
+| Not measured | AC-10 latency p95, consistency across runs | need the 3-repeat run |
+
+Passed: AC-3 fraud routing, AC-4 citations and grounding, AC-5 security
+(15/15), AC-7 confirmation line and state changes, senior confirmation.
+
+### Limitations of this baseline
+
+- One repeat only.
+- Two execution segments. There is no lifecycle or audit evidence for
+  segment 1 (cases 1–104), so resource stability and audit completeness
+  cannot be claimed across the whole run.
+- The model's rejected citations are withheld from the card, so the cause of
+  the citation rejections is a hypothesis.
+- The spend of the interrupted runs is estimated.
+- The runner is sequential, so concurrency (G-24) is not exercised.
 
 ### Why run r2 is incomplete
 
