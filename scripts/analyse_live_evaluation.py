@@ -28,6 +28,7 @@ def analyse(out: Path, baseline: Path | None):
     cards = {c["case_id"]: c["result"] or {} for c in map(json.loads, (out / "checkpoint.jsonl").read_text().splitlines())
              if "result" in c}
     life = json.loads((out / "lifecycle.json").read_text()) if (out / "lifecycle.json").exists() else {}
+    segment_files = sorted(out.glob("lifecycle-segment-*.jsonl"))     # Step 5.7B.3B resume: per segment
     cases, agg, gate = r["cases"], r["aggregates"], r["gate"]
 
     print("== 1. Status:", agg["status_counts"], "| gate:", gate["verdict"], gate["report_kind"])
@@ -109,6 +110,15 @@ def analyse(out: Path, baseline: Path | None):
     s = life.get("samples", [])
     print("  samples:", len(s), "fds:", [x["fds"] for x in s], "loops:", sorted({x["open_event_loops"] for x in s}),
           "agent threads:", sorted({x["agent_threads"] for x in s}))
+    for path in segment_files:
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        samples = [x for x in rows if "fds" in x]
+        end = next((x for x in rows if x.get("label") == "segment end"), {})
+        print(f"  {path.stem}: samples {len(samples)} fds {[x['fds'] for x in samples]} loops "
+              f"{sorted({x['open_event_loops'] for x in samples})} agent threads "
+              f"{sorted({x['agent_threads'] for x in samples})} cleanup {end.get('cleanup')} tracing {end.get('tracing')} "
+              f"agent thread {end.get('agent_thread_stats')}")
+    print("  segments:", [{k: v for k, v in seg.items() if k != "pid"} for seg in r["run"].get("segments", [])])
     print("  report privacy check:", r.get("privacy_check", {}).get("passed"))
     if baseline:
         old = json.loads(baseline.read_text())

@@ -10,7 +10,8 @@ folders are under `reports/` (git-ignored; never committed).
 | 5.7A (r1) | 2026-12-01 01:11 | `8f2b99a` | 150 cases, 1 repeat, $5 budget | Completed. 107 pass, 9 fail, 34 inconclusive; event-loop defect in 63 cases (ADR-020); recorded cost $0.0617; report definitions 1.1 | `reports/live-r1-20261201T011140Z/` (preserved unchanged) |
 | 5.7B.3A smoke | 2026-12-01 13:56 | `c406e95` | 9 authorized + 1 unauthorized request | All 14 integration checks passed; estimated $0.0126 | `reports/smoke-5.7B.3A-20261201T135619Z/` |
 | 5.7B.3B (r2) | 2026-12-01 14:16–14:39 | `4fe546d` | 150 cases, 1 repeat, $5 budget | **Interrupted, no report** (see below) | `reports/live-r2-20261201T141622Z/` (`console.log` only; preserved) |
-| 5.7B.3B (r3) | see the folder | see `run.json` | 150 cases, 1 repeat, budget $4.80 | Checkpointed run | `reports/live-r3-<timestamp>/` |
+| 5.7B.3B (r3) segment 1 | 2026-12-01 15:48–16:06 | `e7c1347` | 150 cases, 1 repeat, budget $4.80 | **Interrupted after 104 cases** when the Codespace VM stopped (machine restarted 17:08); 104 checkpoint records intact; recorded spend $0.0858; case 105 (SYN-ADV-005) was in flight and lost (about $0.002, unrecorded). Audit and lifecycle evidence of this segment were not preserved (temporary folder / end-of-run file) | `reports/live-r3-20261201T154831Z/` |
+| 5.7B.3B (r3) segment 2 | see `run.json` | resume commit | the remaining 46 cases (SYN-ADV-005 onwards), `--resume` | Approved resume; audit and lifecycle evidence persisted per case | same folder |
 
 ### Why run r2 is incomplete
 
@@ -58,6 +59,14 @@ pgrep -af run_live_evaluation.py      # exactly one process expected
 # 4. After an interruption: report only what completed (never resumed automatically):
 .venv/bin/python scripts/run_live_evaluation.py finalize --out "$OUT" --allow-partial
 
+# 4b. Resume ONLY with approval: runs the cases missing from the checkpoint as a new
+#     segment, after strict checks (checkpoint integrity and unique ids, same mode,
+#     dataset SHA-256 and model, and no code change since the run's commit outside the
+#     execution script, tests and docs); spend already recorded and --prior-unrecorded-usd
+#     are deducted from the run's budget:
+setsid nohup .venv/bin/python scripts/run_live_evaluation.py run --allow-live --resume \
+    --prior-unrecorded-usd 0.01 --out "$OUT" > "$OUT.resume.log" 2>&1 < /dev/null &
+
 # 5. Analysis (codes, ids and numbers only), compared with run 5.7A:
 .venv/bin/python scripts/analyse_live_evaluation.py --out "$OUT" \
     --baseline reports/live-r1-20261201T011140Z/report.json
@@ -71,7 +80,7 @@ pgrep -af run_live_evaluation.py      # exactly one process expected
 | `progress.log` | one line per case: id, HTTP status, score status, running spend |
 | `checkpoint.jsonl` | one sanitized, scored record per finished case (`claimsense_eval/checkpoint.py`): score, checks, reasons, decision and route, concern and rejection codes, figures, retrieved / AI-cited / rule-source clause ids, per-call metadata (status, response ids, tokens, latency, queue wait, execution). No model prose, prompts, document text, JWTs, keys or names; each line passes the report privacy check. |
 | `report.json`, `report.md` | the evaluation report (eval-report-1.2), built from the checkpoint |
-| `lifecycle.json` | resource samples every 30 s, shutdown cleanup, SDK tracing counters (must be 0) |
-| `audit/` | this run's isolated access audit and decision logs (never `logs/`) |
+| `lifecycle-segment-N.jsonl` | resource samples every 30 s, appended as they happen, then shutdown cleanup and SDK tracing counters (must be 0) at the segment's end |
+| `audit/segment-N-*.jsonl` | this segment's isolated access audit and decision log lines, appended after each case (privacy-checked; never `logs/`) |
 | `console.log` | the workflow's progress lines |
 | `analysis.txt` | output of the analysis script |

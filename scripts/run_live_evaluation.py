@@ -10,6 +10,9 @@ cleanup, SDK tracing counters) and audit/ (this run's isolated audit logs).
 
 Commands (from the project root):
   run       --allow-live | --simulate  --out DIR  [--budget USD] [--limit N] [--dataset FILE]
+  run       --allow-live | --simulate  --out EXISTING_DIR --resume [--prior-unrecorded-usd USD]
+            (Step 5.7B.3B: runs ONLY the cases missing from the checkpoint, as a new
+            segment, after strict compatibility checks; see resume_problems)
   status    --out DIR                  (process alive?, cases done, spend, last progress line)
   finalize  --out DIR [--allow-partial] (rebuild the report from the checkpoint)
 
@@ -71,11 +74,66 @@ def personal_names(cases) -> tuple:
     return tuple(sorted(n for n in names if isinstance(n, str) and len(n) >= 3))
 
 
+# A resumed run may only differ from the run's original commit in these paths
+# (the execution script, tests, docs). Application, scoring, fixtures and
+# configuration must be byte-identical.
+RESUME_ALLOWED = ("scripts/run_live_evaluation.py", "scripts/analyse_live_evaluation.py", "tests/", "docs/",
+                  "README.md")
+
+
+def strict_records(path: Path) -> tuple[list[dict], list[str]]:
+    """Checkpoint records and integrity problems (a resume needs none)."""
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()] if path.exists() else []
+    records, problems = [], []
+    for n, line in enumerate(lines, 1):
+        try:
+            records.append(json.loads(line))
+        except json.JSONDecodeError:
+            problems.append(f"checkpoint line {n} is not valid JSON")
+    ids = [r.get("case_id") for r in records]
+    if len(ids) != len(set(ids)):
+        problems.append("duplicate case ids in the checkpoint")
+    if any("privacy_blocked" in r for r in records):
+        problems.append("a checkpoint record was blocked by the privacy check")
+    return records, problems
+
+
+def resume_problems(meta, records, dataset, mode) -> list[str]:
+    from services.model_config import AGENT_MODEL
+    problems = []
+    if meta.get("mode") != mode:
+        problems.append(f"mode {mode} does not match the run's mode {meta.get('mode')}")
+    if meta.get("dataset_sha256") != dataset.sha256:
+        problems.append("the dataset changed since the run started (SHA-256 differs)")
+    if meta.get("repeats") != 1:
+        problems.append("only single-repeat runs can be resumed")
+    allowed_ids = {c.case_id for c in dataset.cases[:meta.get("cases", 0)]}
+    if any(r.get("case_id") not in allowed_ids for r in records):
+        problems.append("the checkpoint holds case ids outside the run's dataset")
+    if any(r.get("mode") != ("simulated" if mode == "simulated" else "live") for r in records):
+        problems.append("checkpoint records come from a different mode")
+    models = {c.get("requested_model") for r in records
+              for c in ((r.get("result") or {}).get("model_execution") or {}).get("calls") or []}
+    if models - {AGENT_MODEL}:
+        problems.append(f"checkpoint used model(s) {sorted(models - {AGENT_MODEL})}, now {AGENT_MODEL}")
+    for commit in {seg["commit"] for seg in meta.get("segments", [])} | {meta.get("commit")}:
+        changed = git("diff", "--name-only", commit, "HEAD").splitlines()
+        if not git("rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}"):
+            problems.append(f"the run's commit {commit[:12]} is not in this repository")
+        unexpected = [f for f in changed if not f.startswith(RESUME_ALLOWED)]
+        if unexpected:
+            problems.append(f"code changed since {commit[:12]} outside the execution script: {', '.join(unexpected)}")
+    return problems
+
+
 def run(args) -> int:
     os.chdir(ROOT)
     sys.path.insert(0, str(ROOT))
     out = (ROOT / args.out).resolve()
-    if out.exists():
+    if args.resume and not (out / "run.json").exists():
+        print(f"Not started: no run to resume at {out}.", file=sys.stderr)
+        return 2
+    if not args.resume and out.exists():
         print(f"Not started: {out} exists (evidence is never overwritten).", file=sys.stderr)
         return 2
     LOCK.parent.mkdir(exist_ok=True)
@@ -89,8 +147,8 @@ def run(args) -> int:
     if args.allow_live and dirty:
         print("Not started: a live run needs a clean, committed working tree.", file=sys.stderr)
         return 2
-    if args.limit and args.allow_live:
-        print("Not started: --limit is only for simulated runs.", file=sys.stderr)
+    if args.limit and (args.allow_live or args.resume):
+        print("Not started: --limit is only for new simulated runs.", file=sys.stderr)
         return 2
 
     if args.simulate:
@@ -126,36 +184,89 @@ def run(args) -> int:
     from claimsense_eval.cost import cost_usd, load_pricing, usage_of
     from claimsense_eval.loader import load_dataset
     from claimsense_eval.runner import RunnerError, run_cases
+    from claimsense_eval.report import privacy_problems
     from claimsense_eval.scoring import score_case
 
-    dataset = load_dataset(args.dataset)
-    cases = list(dataset.cases[:args.limit] if args.limit else dataset.cases)
-    names, pricing = personal_names(cases), load_pricing()
+    pricing = load_pricing()
     mode = "simulated" if args.simulate else "live"
+    checkpoint_file, spent = out / "checkpoint.jsonl", {"usd": 0.0}
+    head = git("rev-parse", "HEAD")
+    segment = {"commit": head, "dirty": dirty, "pid": os.getpid(), "started": now(), "finished": None,
+               "audit_evidence": "persisted incrementally", "lifecycle_evidence": "persisted incrementally"}
+    if args.resume:
+        meta = json.loads((out / "run.json").read_text())
+        dataset = load_dataset(meta["dataset"])
+        records, problems = strict_records(checkpoint_file)
+        problems += resume_problems(meta, records, dataset, mode)
+        if problems:
+            print("Not resumed: " + "; ".join(problems), file=sys.stderr)
+            return 2
+        if not meta.get("segments"):                # the original segment, before --resume existed
+            meta["segments"] = [{"segment": 1, "commit": meta["commit"], "dirty": meta["dirty"], "pid": meta["pid"],
+                                 "started": meta["started"], "finished": None, "interrupted": True,
+                                 "cases": len(records),
+                                 "audit_evidence": "NOT PRESERVED (temporary folder lost when the process ended)",
+                                 "lifecycle_evidence": "NOT PRESERVED (written only at the end of a run)"}]
+        done_ids = {r["case_id"] for r in records}
+        cases = [c for c in dataset.cases[:meta["cases"]] if c.case_id not in done_ids]
+        if not cases:
+            print("Not resumed: every case is already in the checkpoint.", file=sys.stderr)
+            return 2
+        recorded = sum((cost_usd(usage_of(r["result"]), pricing) or 0.0) for r in records if r.get("result"))
+        budget = meta["budget_usd"] - recorded - args.prior_unrecorded_usd
+        segment.update(segment=len(meta["segments"]) + 1, resumed_after=len(records),
+                       prior_recorded_usd=round(recorded, 6), prior_unrecorded_usd=args.prior_unrecorded_usd,
+                       budget_usd=round(budget, 6))
+        start_at = len(records)
+    else:
+        dataset = load_dataset(args.dataset)
+        cases = list(dataset.cases[:args.limit] if args.limit else dataset.cases)
+        budget = args.budget
+        meta = {"mode": mode, "commit": head, "dirty": dirty, "pid": os.getpid(), "started": segment["started"],
+                "finished": None, "budget_usd": args.budget, "dataset": str(args.dataset),
+                "dataset_sha256": dataset.sha256, "cases": len(cases), "repeats": 1, "segments": []}
+        segment.update(segment=1, budget_usd=budget)
+        start_at = 0
+        out.mkdir(parents=True)
+    meta["segments"].append(segment)
+    meta["pid"] = os.getpid()
+    names = personal_names(dataset.cases[:meta["cases"]])
     if args.simulate:
         import claimsense_agents.run_claim_workflow as wf
         wf.search_policy = lambda *a, **k: [dict(c) for c in SIMULATED_CLAUSES]
-
-    out.mkdir(parents=True)
-    meta = {"mode": mode, "commit": git("rev-parse", "HEAD"), "dirty": dirty, "pid": os.getpid(),
-            "started": now(), "finished": None, "budget_usd": args.budget, "dataset": str(args.dataset),
-            "dataset_sha256": dataset.sha256, "cases": len(cases), "repeats": 1}
     (out / "run.json").write_text(json.dumps(meta, indent=2))
     progress = open(out / "progress.log", "a", buffering=1)
-    checkpoint_file, spent, done = out / "checkpoint.jsonl", {"usd": 0.0}, {"n": 0}
+    seg = segment["segment"]
+    audit_dir, offsets, done = out / "audit", {}, {"n": start_at}
+    audit_dir.mkdir(exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="claimsense-eval-"))
 
     def log(line):
         progress.write(f"{now()} {line}\n")
+
+    def persist_audit():
+        """Append this segment's new audit lines (privacy-checked) to the evidence folder."""
+        for name in ("access_audit.jsonl", "claim_audit.jsonl"):
+            source = work / name
+            if not source.exists():
+                continue
+            lines = source.read_text(encoding="utf-8").splitlines()
+            new, offsets[name] = lines[offsets.get(name, 0):], len(lines)
+            with open(audit_dir / f"segment-{seg}-{name}", "a", encoding="utf-8") as target:
+                for line in new:
+                    problems = privacy_problems(line, names)
+                    target.write((json.dumps({"privacy_blocked": problems}) if problems else line) + "\n")
 
     def on_outcome(case, outcome):
         if args.simulate:
             outcome.mode = "simulated"          # never scored as real model evidence
         score = score_case(case, outcome)
         checkpoint.append(checkpoint_file, checkpoint.record_of(outcome, score, names))
+        persist_audit()
         spent["usd"] += (cost_usd(usage_of(outcome.result), pricing) or 0.0) if outcome.result else 0.0
         done["n"] += 1
-        log(f"[{done['n']}/{len(cases)}] {case.case_id} http={outcome.http_status} status={score.status} "
-            f"error={outcome.error} spent=${spent['usd']:.4f}")
+        log(f"[{done['n']}/{meta['cases']}] {case.case_id} http={outcome.http_status} status={score.status} "
+            f"error={outcome.error} spent=${spent['usd']:.4f} (segment {seg})")
 
     samples, stop = [], threading.Event()
 
@@ -168,35 +279,45 @@ def run(args) -> int:
                 "threads": threading.active_count(),
                 "agent_threads": sum(t.name == agent_executor.THREAD_NAME for t in threading.enumerate())}
 
+    lifecycle_file = out / f"lifecycle-segment-{seg}.jsonl"
+
+    def record_sample(label):                    # appended as it happens: survives a shutdown
+        entry = sample(label)
+        samples.append(entry)
+        with open(lifecycle_file, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps({**entry, "tracing": dict(trace)}) + "\n")
+
     def monitor():
         while not stop.wait(30):
-            samples.append(sample("during"))
+            record_sample("during")
 
-    samples.append(sample("start"))
+    record_sample("start")
     threading.Thread(target=monitor, daemon=True).start()
-    log(f"started {mode} run of {len(cases)} cases, budget ${args.budget:.2f}, commit {meta['commit'][:12]}")
+    log(f"started {mode} segment {seg}: {len(cases)} case(s) from #{start_at + 1}, budget ${budget:.4f}, "
+        f"commit {head[:12]}")
     try:
-        with tempfile.TemporaryDirectory() as work, open(out / "console.log", "w") as console, \
-                redirect_stdout(console):
-            run_cases(cases, "live", allow_live=True, workdir=work, repeats=1, budget_usd=args.budget,
+        with open(out / "console.log", "a") as console, redirect_stdout(console):
+            print(f"===== segment {seg} started {segment['started']} =====")
+            run_cases(cases, "live", allow_live=True, workdir=work, repeats=1, budget_usd=budget,
                       on_outcome=on_outcome)
-            (out / "audit").mkdir()
-            for name in ("access_audit.jsonl", "claim_audit.jsonl"):     # isolated audit logs of this run
-                if (Path(work) / name).exists():
-                    shutil.copy(Path(work) / name, out / "audit" / name)
+        persist_audit()
     except RunnerError as error:
         log(f"not run: {error}")
         return 2
+    finally:
+        shutil.rmtree(work, ignore_errors=True)       # the evaluation data copy (document text) is not kept
     stop.set()
-    samples.append(sample("after run (application shut down)"))
+    record_sample("after run (application shut down)")
     get_trace_provider().force_flush()
-    lifecycle = {"samples": samples, "cleanup": agent_executor.last_cleanup(), "tracing": trace,
-                 "agent_thread_stats": agent_executor.stats()}
-    (out / "lifecycle.json").write_text(json.dumps(lifecycle, indent=2))
-    meta["finished"] = now()
+    final = {"label": "segment end", "cleanup": agent_executor.last_cleanup(), "tracing": trace,
+             "agent_thread_stats": agent_executor.stats()}
+    with open(lifecycle_file, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(final) + "\n")
+    segment.update(finished=now(), cases=done["n"] - start_at, spent_usd=round(spent["usd"], 6))
+    meta["finished"] = segment["finished"]
     (out / "run.json").write_text(json.dumps(meta, indent=2))
-    log(f"finished: {done['n']} cases, estimated spend ${spent['usd']:.4f}, tracing {trace}, "
-        f"cleanup {lifecycle['cleanup']}")
+    log(f"finished segment {seg}: {done['n'] - start_at} case(s), estimated spend ${spent['usd']:.4f}, "
+        f"tracing {trace}, cleanup {final['cleanup']}")
     return finalize(argparse.Namespace(out=args.out, allow_partial=False))
 
 
@@ -221,11 +342,23 @@ def finalize(args) -> int:
     started = datetime.fromisoformat(meta["started"])
     report = build_report(dataset, meta["mode"], cases, outcomes, scores, started, repeats=1,
                           budget_usd=meta["budget_usd"])
-    report["run"]["git"] = {"sha": meta["commit"], "dirty": meta["dirty"]}      # the run's commit, not now
+    segments = meta.get("segments") or []
+    commits = list(dict.fromkeys(seg["commit"] for seg in segments)) or [meta["commit"]]
+    # The run's commit(s), not the current one; application code is identical across them (resume_problems).
+    report["run"]["git"] = {"sha": commits[-1], "dirty": any(seg.get("dirty") for seg in segments) or meta["dirty"],
+                            "segment_commits": commits}
     report["run"]["finished"] = meta["finished"]
     report["run"]["partial"] = len(records) < meta["cases"]
+    report["run"]["segments"] = segments
     from claimsense_eval.gate import evaluate_gate
     report["gate"] = evaluate_gate(report)
+    if len(segments) > 1:
+        missing = [str(seg["segment"]) for seg in segments if seg.get("audit_evidence", "").startswith("NOT")]
+        report["gate"]["warnings"].append(
+            f"run executed in {len(segments)} segments (resumed after an interruption, commits "
+            f"{', '.join(c[:7] for c in commits)}); resource-lifecycle evidence covers each segment separately, not "
+            f"the whole run" + (f"; audit and lifecycle evidence NOT preserved for segment(s) {', '.join(missing)}"
+                                if missing else ""))
     if report["run"]["partial"]:
         report["gate"]["invalid_reasons"].insert(0, f"partial run: {len(records)}/{meta['cases']} cases")
         report["gate"]["verdict"], report["gate"]["report_kind"] = "invalid_for_gate", "partial_baseline"
@@ -268,6 +401,9 @@ def main(argv=None) -> int:
     r.add_argument("--dataset", default=DEFAULT_DATASET)
     r.add_argument("--limit", type=int, default=None, help="first N cases (simulated runs only)")
     r.add_argument("--sim-delay", type=float, default=0.0, help=argparse.SUPPRESS)
+    r.add_argument("--resume", action="store_true", help="run only the cases missing from --out's checkpoint")
+    r.add_argument("--prior-unrecorded-usd", type=float, default=0.0,
+                   help="spend not in the checkpoint (e.g. a lost in-flight case), deducted from the budget")
     f = sub.add_parser("finalize")
     f.add_argument("--out", required=True)
     f.add_argument("--allow-partial", action="store_true")
