@@ -177,7 +177,30 @@ Budget $0.50; evidence `reports/targeted-5.7B.4E-20261202T042258Z/`; commit `bb2
 - 3 mandatory specialist outcomes (W1-R01, W1-R03, SYN-INJ-003)
 - 4 approval controls (W1-A01, W1-A04, SYN-DOC-003, SYN-FIG-007)
 
-Budget $0.25. Results are recorded below after the run.
+Budget $0.25; commit `9f37029`; 2026-12-02 14:36–14:40 UTC; one segment;
+evidence `reports/targeted-5.7B.4G-20261202T143731Z/`.
+
+| Case | Expected | Result | Evidence state | Payable |
+|---|---|---|---|---|
+| W1-F05 | flag_review, $4,900 | **flag_review** (r3: deny) | EVIDENCED (`received_before_loss`) | **$4,900, conditional on adjuster confirmation** |
+| SYN-COV-010 | flag_review, $4,300 | flag_review | EVIDENCED | $4,300, conditional |
+| SYN-COV-008 | flag_review | **flag_review** (r3: deny) | INCOMPLETE (`receipt_text_unavailable`) | none |
+| SYN-COV-009 | flag_review | **flag_review** (r3: deny) | INCOMPLETE (`policy_not_identified`) | none |
+| SYN-COV-007 | deny | deny | INVALID (`received_on_or_after_loss`) | none |
+| 6 lapsed-policy denials | deny | deny (6/6) | NONE (`no_premium_receipt`) | none |
+| SYN-COV-006 (in period), 3 specialist routes, 4 approval controls | unchanged | unchanged (8/8) | not classified | unchanged |
+
+- **Pass / fail:** 19 / 0 (run r3, same cases: 16 / 3). Fixed: W1-F05,
+  SYN-COV-008, SYN-COV-009. Regressions: 0. False approvals: 0. AC-2
+  figures: 0 mismatches.
+- **The Coverage agent again did not report W1-F05's exception.** That makes
+  3 of 3 runs, recorded as `policy_exception_agent_disagrees:not_reported_by_agent`.
+  It did report and corroborate SYN-COV-010.
+- **Validator rejections:** 0 / 19.
+- **Execution:** 47 model calls, all completed, no fallbacks.
+- **Cost:** $0.0169.
+- **Latency:** p50 7.2 s, p95 19.0 s.
+- **Lifecycle:** cleanup complete; tracing 0.
 
 ### Why run r2 is incomplete
 
