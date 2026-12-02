@@ -1687,3 +1687,95 @@ combined them.
 - Repetition 1 (`afd2c3f`) is kept as diagnostic evidence only; the fresh
   acceptance evaluation must run three new repetitions on the new commit and
   combine them.
+
+---
+
+## ADR-028 — Structure-Anchored Field Checks; Affirmative Damage Evidence for Approval
+
+**Date:** December 2, 2026\
+**Status:** Accepted (Step 5.7B.4L), after the Step 5.7B.4K investigation.
+Labels, thresholds, scoring, retrieval, the model and its configuration,
+mandatory decision precedence and the financial calculation are unchanged.
+No narrative keyword screening was added (Tier 3 was declined).
+
+### Context
+
+The Step 5.7C final attempt failed formal acceptance (combined verdict
+`fail`). In repetition 3, SYN-EVD-008 was approved: its photo log says
+"long-standing rust; no fresh impact damage visible".
+
+- Under DA-1 an approval-eligible claim was approved whenever validated AI
+  analysis raised **no concern**. Silence meant approval.
+- In repetition 3 all three agents that read the documents (Reader, Coverage,
+  Fraud) said nothing; in six other runs one of them had.
+- Of the 13 approval-eligible cases expected to end in review, 7 were held
+  only by model output.
+- A narrative keyword prototype reached about 26% recall and produced 4
+  false positives on 19 untuned held-out sentences: keyword lists do not
+  generalise. Structured fields did: 31 labelled loss dates and 116 labelled
+  injury values in the instructor and fixture documents all agree with the
+  record.
+
+### Decision
+
+1. **Tier 1: deterministic, structure-anchored field checks**
+   (`services/evidence_checks.field_consistency_flags`).
+   - `document_loss_date_mismatch:document:<id>`: a **labelled** loss-date
+     field ("Date of loss", "Date of incident", "Loss date", ..., value on the
+     same or the next line, read to the first parenthesis or semicolon)
+     states a date other than the recorded incident date. The value must
+     start with a date, so "Date of incident report: ..." is not a loss-date
+     field. Report, inspection, photo, receipt and creation dates are never
+     read. Unparseable or two-date values are not compared.
+   - `document_injury_field_mismatch:document:<id>`: a **labelled**
+     injuries field ("Any injuries?", "Injuries reported", ...) whose
+     yes/no/none value contradicts `injuries_reported`.
+   - Both block approval; neither denies, routes or changes a figure.
+   - **PE-FNOL hardened:** `conflicting_loss_dates` now counts only dates
+     stated as the loss date (labelled fields, or a date bound to the loss:
+     "for the loss on ...", "the incident occurred on ..."). The former rule
+     took every date in any sentence mentioning the loss, so PDF header
+     blocks produced report, visit and photo dates (13 instructor claims
+     would have been flagged had their FNOL been pending). Confirmation of
+     the recorded date (`loss_date_not_confirmed`) is unchanged.
+2. **Tier 2: a required, affirmative damage-evidence assessment.**
+   - The Document Reader must return `damage_evidence` (no default):
+     `assessment` = `consistent_with_incident` | `pre_existing_or_unrelated`
+     | `mixed_may_include_unrelated` | `not_established`, and
+     `supporting_document_ids`.
+   - The Reader assesses all readable evidence (estimate, FNOL, police and
+     witness reports, photo logs or descriptions); photographs are not
+     required when the text establishes the damage. When in doubt:
+     `not_established`.
+   - **Approval now requires affirmation:** `combine` step 4 approves only
+     with validated analysis, a verified date, no concerns **and**
+     `damage_evidence_confirmed`. Confirmation needs
+     `consistent_with_incident` citing at least one document, every cited
+     document authorized and readable (a pending document does not count).
+   - Otherwise a blocking concern: `damage_evidence:<assessment>`,
+     `damage_evidence:unsupported` or `damage_evidence:missing`. A cited id
+     outside the claim's inventory is also an output-validation violation
+     (`unknown_document_id`).
+   - The card carries `damage_evidence` (assessment, supporting ids,
+     confirmed); checkpoints and reports keep it with controlled values only.
+3. **Project policy assumptions (require business confirmation):**
+   - **PA-DMG-1:** mixed fresh and pre-existing or unrelated damage goes to
+     review when the current estimate may include the unrelated damage.
+   - **PA-DMG-2:** previously repaired damage that is clearly unrelated to
+     the current claim (another part or area, repaired before the loss, not
+     in the current estimate) does not by itself prevent approval.
+
+### Consequences
+
+- An eligible claim is no longer approved because the agents were silent;
+  the Reader must affirm the damage against named, readable documents.
+- SYN-EVD-001/002-type date conflicts are caught deterministically.
+- **Remaining (G-31):** narrative evidence (pre-existing damage, commercial
+  use, injuries described in prose, unrelated repairs, contradicted
+  accounts) is still judged by the agents. The affirmative assessment turns
+  a silent miss into an explicit wrong statement, but correlated model
+  error remains possible.
+- **Risk:** more unnecessary reviews if the Reader withholds affirmation on
+  genuine approvals (the targeted live evaluation measures this). The
+  affirmative requirement is not weakened if that happens: regressions are
+  reported for a decision.

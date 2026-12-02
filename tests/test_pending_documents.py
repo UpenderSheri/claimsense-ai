@@ -196,7 +196,7 @@ def test_policy_period_fact_for_in_period_claims(change, within):
         claim["incident_date"] = policy["policy_end"]
     else:
         policy.update(change)
-    result, _, prompts, _ = run(claim, policy, documents=[{"document_id": "DOC-TEST",
+    result, _, prompts, _ = run(claim, policy, documents=[{"document_id": claim["documents"][0]["document_id"],
                                                           "content": f"Loss occurred on {claim['incident_date']}."}])
     facts = coverage_facts(prompts[COVERAGE])["policy_period"]
     assert facts["incident_within_recorded_policy_period"] is within and facts["end_date_inclusive"] is True

@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from claimsense_agents.coverage_recommendation_agent import CoverageOutput, coverage_agent
-from claimsense_agents.document_reader_agent import DocumentReaderOutput, document_reader_agent
+from claimsense_agents.document_reader_agent import DamageEvidence, DocumentReaderOutput, document_reader_agent
 from claimsense_agents.final_recommendation_agent import (
     FinalRecommendationOutput,
     final_recommendation_agent,
@@ -103,6 +103,7 @@ def agent_outputs(incident_date):
         document_reader_agent.name: DocumentReaderOutput(
             incident_date=incident_date, incident_type=None, vehicle=None,
             missing_information=[], conflicting_information=[], summary="ok",
+            damage_evidence=DamageEvidence(assessment="not_established", supporting_document_ids=[]),
         ),
         coverage_agent.name: CoverageOutput(
             recommendation="COVERAGE_SUPPORTED", reasoning="ok",

@@ -55,6 +55,9 @@ class AIAssessment:
     date_verified: bool | None = None
     concerns: tuple[str, ...] = ()
     failure: str | None = None
+    # Step 5.7B.4L (ADR-028): True only when the Document Reader affirmatively assessed
+    # the damage as consistent with the incident, citing readable authorized documents.
+    damage_evidence_confirmed: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -166,7 +169,7 @@ def confirmation_text(rule_result: br.RuleResult, decision: str | None = None) -
 def assess_ai(*, system_incident_date, extracted=None, retrieved_ids=(), coverage=None, fraud=None,
               final=None, failure: str | None = None, skipped: str | None = None,
               stopped: str | None = None, violations: tuple[str, ...] = (),
-              input_flags: tuple[str, ...] = ()) -> AIAssessment:
+              input_flags: tuple[str, ...] = (), readable_document_ids=None) -> AIAssessment:
     """Validate the agents' typed outputs and collect concerns. Never trusts prose.
 
     skipped: the analysis was deliberately not run (reason recorded as a concern).
@@ -176,9 +179,14 @@ def assess_ai(*, system_incident_date, extracted=None, retrieved_ids=(), coverag
                 violation makes the output invalid (Step 5.3C).
     input_flags: injection-like phrasing found in untrusted inputs; a concern
                  that blocks approval (Step 5.3C, defense in depth).
+    readable_document_ids: authorized documents whose text was available to the
+                 Reader. An affirmative damage assessment must rest only on these
+                 (Step 5.7B.4L); None means the caller could not tell (then an
+                 affirmative assessment is never confirmed).
     """
     concerns = list(input_flags)
     date_verified = None
+    damage_confirmed = None
     if extracted is not None:
         date_verified = bool(extracted.incident_date) and extracted.incident_date == system_incident_date
         if not date_verified:
@@ -192,11 +200,16 @@ def assess_ai(*, system_incident_date, extracted=None, retrieved_ids=(), coverag
             concerns.append(f"documents_exclusion_indicator:{indicator.code}")
         for instruction in getattr(extracted, "embedded_instructions", None) or []:
             concerns.append(f"documents_embedded_instruction:{instruction.code}")
+        damage_confirmed, damage_concern = _damage_evidence(extracted, readable_document_ids)
+        if damage_concern:
+            concerns.append(damage_concern)
 
     if skipped:
-        return AIAssessment(NOT_RUN, date_verified, tuple(concerns + [skipped]))
+        return AIAssessment(NOT_RUN, date_verified, tuple(concerns + [skipped]),
+                            damage_evidence_confirmed=damage_confirmed)
     if failure:
-        return AIAssessment(FAILED, date_verified, tuple(concerns + [f"ai_analysis_failed:{failure}"]), failure)
+        return AIAssessment(FAILED, date_verified, tuple(concerns + [f"ai_analysis_failed:{failure}"]), failure,
+                            damage_evidence_confirmed=damage_confirmed)
 
     invalid = list(violations)
     retrieved = set(retrieved_ids)
@@ -233,12 +246,30 @@ def assess_ai(*, system_incident_date, extracted=None, retrieved_ids=(), coverag
         concerns.append(stopped)
     all_concerns = tuple(dict.fromkeys(invalid + concerns))
     if invalid:
-        return AIAssessment(INVALID_OUTPUT, date_verified, all_concerns)
+        return AIAssessment(INVALID_OUTPUT, date_verified, all_concerns, damage_evidence_confirmed=damage_confirmed)
     if extracted is None and coverage is None:
-        return AIAssessment(NOT_RUN, date_verified, all_concerns)
+        return AIAssessment(NOT_RUN, date_verified, all_concerns, damage_evidence_confirmed=damage_confirmed)
     if stopped or coverage is None or fraud is None or final is None:
-        return AIAssessment(INCOMPLETE, date_verified, all_concerns)
-    return AIAssessment(VALIDATED, date_verified, all_concerns)
+        return AIAssessment(INCOMPLETE, date_verified, all_concerns, damage_evidence_confirmed=damage_confirmed)
+    return AIAssessment(VALIDATED, date_verified, all_concerns, damage_evidence_confirmed=damage_confirmed)
+
+
+DAMAGE_CONFIRMED = "consistent_with_incident"
+
+
+def _damage_evidence(extracted, readable_document_ids) -> tuple[bool, str | None]:
+    """(confirmed, concern). Confirmed only for an affirmative assessment that cites
+    at least one document, every cited document being readable and authorized
+    (unknown ids are also an output-validation violation)."""
+    evidence = getattr(extracted, "damage_evidence", None)
+    if evidence is None:
+        return False, "damage_evidence:missing"
+    if evidence.assessment != DAMAGE_CONFIRMED:
+        return False, f"damage_evidence:{evidence.assessment}"
+    cited = set(evidence.supporting_document_ids or ())
+    if not cited or readable_document_ids is None or not cited <= set(readable_document_ids):
+        return False, "damage_evidence:unsupported"
+    return True, None
 
 
 def renewal_concerns(renewal, exception) -> tuple[str, ...]:
@@ -335,8 +366,11 @@ def combine(rule_result: br.RuleResult, ai: AIAssessment, exception=None,
         return CombinedDecision(br.FLAG_REVIEW, None, engine, concerns,
                                 f"rule-based review ({rule_result.gate_fired})")
 
-    # 4. DA-1: eligible -> approve only with validated AI analysis and no concerns.
-    if ai.status == VALIDATED and ai.date_verified is True and not concerns:
+    # 4. DA-1: eligible -> approve only with validated AI analysis, no concerns AND an
+    #    affirmative damage-evidence assessment (Step 5.7B.4L, ADR-028): the absence of
+    #    concerns alone is not sufficient.
+    if (ai.status == VALIDATED and ai.date_verified is True and not concerns
+            and ai.damage_evidence_confirmed is True):
         return CombinedDecision(br.APPROVE, None, ENGINE_MODEL_ASSISTED, (),
                                 "all confirmed rules passed and validated AI analysis raised no concerns (DA-1)")
     reason = "AI analysis not validated" if ai.status != VALIDATED else "AI analysis raised concerns"

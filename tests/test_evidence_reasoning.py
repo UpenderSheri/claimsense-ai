@@ -170,10 +170,13 @@ def test_prior_claims_threshold(value, flags):
 # --- 3. Workflow: review, never deny or reroute; gate precedence and figures unchanged ---------
 
 def estimate_documents(claim, total):
-    """SYNTHETIC documents for an instructor claim: an FNOL with the date and an estimate."""
-    return [{"document_id": "DOC-TEST", "document_type": "FNOL_FORM",
+    """SYNTHETIC text for an instructor claim's own FNOL and estimate documents (inventory ids,
+    as MCP returns them): an FNOL with the date and an estimate total."""
+    ids = {d["document_type"]: d["document_id"] for d in claim["documents"]}
+    return [{"document_id": ids["FNOL_FORM"], "document_type": "FNOL_FORM",
              "content": f"Loss occurred on {claim['incident_date']}."},
-            {"document_id": "DOC-TEST2", "document_type": "REPAIR_ESTIMATE", "content": f"GRAND TOTAL\n${total}"}]
+            {"document_id": ids["REPAIR_ESTIMATE"], "document_type": "REPAIR_ESTIMATE",
+             "content": f"GRAND TOTAL\n${total}"}]
 
 
 def test_clean_eligible_claim_still_approves():
@@ -303,7 +306,8 @@ from test_workflow_business_rules import INJURY_ID  # noqa: E402
 
 
 def injury_documents(claim, text):
-    return [{"document_id": "DOC-TEST", "document_type": "FNOL_FORM",
+    fnol = next(d["document_id"] for d in claim["documents"] if d["document_type"] == "FNOL_FORM")
+    return [{"document_id": fnol, "document_type": "FNOL_FORM",
              "content": f"Loss occurred on {claim['incident_date']}. {text}"}]
 
 

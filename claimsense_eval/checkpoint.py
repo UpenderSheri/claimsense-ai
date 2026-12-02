@@ -55,6 +55,7 @@ def sanitize_result(result: dict | None) -> dict | None:
     card["business_rules"] = _rules(result.get("business_rules"))
     card["business_rules_with_exception"] = _rules(result.get("business_rules_with_exception"))
     card["renewal_evidence"] = dx.safe_renewal_evidence(result.get("renewal_evidence"))
+    card["damage_evidence"] = dx.safe_damage_evidence(result.get("damage_evidence"))     # Step 5.7B.4L
     exception = result.get("policy_exception")
     card["policy_exception"] = None if not exception else {
         "exception_type": exception.get("exception_type"), "supported": exception.get("supported"),

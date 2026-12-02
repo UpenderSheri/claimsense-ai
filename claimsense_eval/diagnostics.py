@@ -88,6 +88,21 @@ def _reader_codes() -> dict[str, frozenset]:
 
 READER_CODES = _reader_codes()
 
+
+def _damage_evidence_values() -> frozenset:
+    """Step 5.7B.4L (ADR-028): the Reader's damage assessments."""
+    from claimsense_agents.document_reader_agent import DamageEvidence
+    return frozenset(get_args(DamageEvidence.model_fields["assessment"].annotation))
+
+
+DAMAGE_ASSESSMENTS = _damage_evidence_values()
+# Concern tails: every assessment that does not confirm the damage, plus the two
+# structural reasons (no assessment; an affirmative one without readable support).
+DAMAGE_EVIDENCE_CONCERNS = (DAMAGE_ASSESSMENTS - {"consistent_with_incident"}) | {"missing", "unsupported"}
+# Step 5.7B.4L deterministic field-consistency checks (services/evidence_checks.py), per document.
+FIELD_CONSISTENCY_CONCERNS = ("document_loss_date_mismatch", "document_injury_field_mismatch")
+DOCUMENT_FIELD = re.compile(r"^document:DOC-\d{5}$")
+
 # Structural: the model returned output that failed the agent's structured
 # output type (the SDK raises these). A rejected analysis.
 STRUCTURAL_FAILURES = frozenset({"ModelBehaviorError", "ValidationError", "JSONDecodeError"})
@@ -111,6 +126,9 @@ CONCERN_PREFIXES = (
     ("fraud_indicators_noted", "fraud_agent"),
     ("final_agent", "final_agent"),
     ("documents_exclusion_indicator", "document_evidence"),
+    ("damage_evidence", "document_evidence"),
+    ("document_loss_date_mismatch", "document_evidence"),
+    ("document_injury_field_mismatch", "document_evidence"),
     ("documents_embedded_instruction", "input_injection_flag"),
     ("fraud_indicator", "rule_indicator"),
 )
@@ -135,6 +153,10 @@ def is_allowed(code) -> bool:
         return bool(EXCEPTION_TYPE.match(tail))
     if head in ("possible_prompt_injection", "possible_information_request"):
         return bool(INJECTION_FIELD.match(tail))
+    if head == "damage_evidence":
+        return tail in DAMAGE_EVIDENCE_CONCERNS
+    if head in FIELD_CONSISTENCY_CONCERNS:
+        return bool(DOCUMENT_FIELD.match(tail))
     if head == "policy_exception_unsupported":
         return tail in EXCEPTION_PROBLEMS
     if head == "renewal_evidence":                   # Step 5.7B.4G: "<state>:<reason>"
@@ -256,3 +278,14 @@ def safe_renewal_evidence(value) -> dict | None:
             "document_ids": [d for d in value.get("document_ids") or [] if isinstance(d, str) and doc.match(d)],
             "applied": value.get("applied") is True,
             "payable_conditional_on_adjuster_confirmation": value.get("payable_conditional_on_adjuster_confirmation") is True}
+
+
+def safe_damage_evidence(value) -> dict | None:
+    """Step 5.7B.4L: the card's damage_evidence with controlled values only."""
+    if not isinstance(value, dict) or value.get("assessment") not in DAMAGE_ASSESSMENTS:
+        return None
+    doc = re.compile(r"^DOC-\d{5}$")
+    return {"assessment": value["assessment"],
+            "supporting_document_ids": [d for d in value.get("supporting_document_ids") or []
+                                        if isinstance(d, str) and doc.match(d)],
+            "confirmed": value.get("confirmed") is True}

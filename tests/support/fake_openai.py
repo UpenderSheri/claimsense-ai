@@ -53,11 +53,18 @@ def _agent(schema_properties: set[str]) -> str:
     return "unknown"
 
 
-def _output(agent: str, claim_ids: list[str], incident_dates: dict[str, str]) -> dict:
-    if agent == "reader":     # confirms the claim's recorded date (the documents agree)
+# Documents the Reader was given WITH text (pending ones carry an OCR STATUS line instead).
+READABLE_DOCUMENT = re.compile(r"DOCUMENT ID: (DOC-\d{5})\n(?:DOCUMENT TYPE: [^\n]*\n)?CONTENT:")
+
+
+def _output(agent: str, claim_ids: list[str], incident_dates: dict[str, str], prompt: str = "") -> dict:
+    if agent == "reader":     # confirms the claim's recorded date and the damage (the documents agree)
         date = incident_dates.get(claim_ids[0]) if len(claim_ids) == 1 else None
         return {"incident_date": date, "incident_type": None, "vehicle": None,
-                "missing_information": [], "conflicting_information": [], "summary": "ok"}
+                "missing_information": [], "conflicting_information": [], "summary": "ok",
+                "exclusion_indicators": [], "embedded_instructions": [],
+                "damage_evidence": {"assessment": "consistent_with_incident",
+                                    "supporting_document_ids": sorted(set(READABLE_DOCUMENT.findall(prompt)))}}
     if agent == "coverage":
         return {"recommendation": "COVERAGE_SUPPORTED", "reasoning": "ok", "cited_clause_ids": ["CLS-COLL-001"],
                 "uncertainty": False, "policy_exception": None}
@@ -92,7 +99,8 @@ class FakeOpenAI:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 schema = ((body.get("text") or {}).get("format") or {}).get("schema") or {}
                 agent = _agent(set(schema.get("properties", {})))
-                claim_ids = sorted(set(CLAIM_ID.findall("\n".join(_texts(body.get("input"))))))
+                prompt = "\n".join(_texts(body.get("input")))
+                claim_ids = sorted(set(CLAIM_ID.findall(prompt)))
                 if fake.delay_s:
                     time.sleep(fake.delay_s)
                 with fake._lock:
@@ -113,7 +121,7 @@ class FakeOpenAI:
                                 "role": "assistant",
                                 "content": [{"type": "output_text", "annotations": [],
                                              "text": json.dumps(_output(agent, claim_ids,
-                                                                                fake.incident_dates))}]}],
+                                                                                fake.incident_dates, prompt))}]}],
                     "usage": {"input_tokens": 100, "output_tokens": 20, "total_tokens": 120,
                               "input_tokens_details": {"cached_tokens": 0},
                               "output_tokens_details": {"reasoning_tokens": 0}}})

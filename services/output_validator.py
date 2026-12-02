@@ -276,11 +276,15 @@ def validate_outputs(ctx: ValidationContext, *, extracted=None, coverage=None, f
         for text in _texts(output, TEXT_FIELDS[agent]):
             violations.extend(check_text(ctx, agent, text, citable))
         if agent == "document_reader":         # Step 5.7B.4B: indicators must cite this claim's documents
-            for item in [*(getattr(output, "exclusion_indicators", None) or []),
-                         *(getattr(output, "embedded_instructions", None) or [])]:
-                if item.document_id not in ctx.document_ids:
+            cited = [item.document_id for item in [*(getattr(output, "exclusion_indicators", None) or []),
+                                                    *(getattr(output, "embedded_instructions", None) or [])]]
+            # Step 5.7B.4L (ADR-028): so must the damage-evidence assessment.
+            evidence = getattr(output, "damage_evidence", None)
+            cited += list(getattr(evidence, "supporting_document_ids", None) or [])
+            for document_id in dict.fromkeys(cited):
+                if document_id not in ctx.document_ids:
                     violations.append(Violation("unknown_document_id", agent,
-                                                f"{item.document_id} is not in this claim's inventory"))
+                                                f"{document_id} is not in this claim's inventory"))
         if agent == "coverage" and getattr(output, "policy_exception", None) is not None:
             exc = output.policy_exception
             if exc.document_id not in ctx.document_ids:

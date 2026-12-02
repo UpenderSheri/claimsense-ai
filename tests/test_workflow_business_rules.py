@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from claimsense_agents.coverage_recommendation_agent import CoverageOutput, coverage_agent
-from claimsense_agents.document_reader_agent import DocumentReaderOutput, document_reader_agent
+from claimsense_agents.document_reader_agent import DamageEvidence, DocumentReaderOutput, document_reader_agent
 from claimsense_agents.final_recommendation_agent import (
     FinalRecommendationOutput,
     final_recommendation_agent,
@@ -74,14 +74,35 @@ DOCUMENTATION_ID = first_claim(lambda r: r.gate_fired == br.GATE_DOCUMENTATION)
 
 
 def documents_for(claim):
-    return [{"document_id": "DOC-TEST", "content": f"Loss occurred on {claim['incident_date']}."}]
+    """One readable document. Step 5.7B.4L: it is one of the claim's inventory documents,
+    as MCP would return it (an affirmative damage assessment may only cite those)."""
+    inventory = [d.get("document_id") for d in claim.get("documents") or [] if d.get("document_id")]
+    return [{"document_id": inventory[0] if inventory else "DOC-TEST",
+             "content": f"Loss occurred on {claim['incident_date']}."}]
+
+
+# Step 5.7B.4L: a clean Reader affirms the damage, citing every readable document of
+# the claim; run() replaces this marker with those ids (the documents vary by test).
+ALL_READABLE = "ALL_READABLE_DOCUMENTS"
+CONFIRMED_DAMAGE = DamageEvidence(assessment="consistent_with_incident", supporting_document_ids=[ALL_READABLE])
+
+
+def affirmed_from_prompt(output, prompt):
+    """Replace the ALL_READABLE marker with the readable document ids in a Reader prompt."""
+    from support.fake_openai import READABLE_DOCUMENT
+    evidence = getattr(output, "damage_evidence", None)
+    if evidence is None or evidence.supporting_document_ids != [ALL_READABLE]:
+        return output
+    ids = sorted(set(READABLE_DOCUMENT.findall(prompt)))
+    return output.model_copy(update={"damage_evidence": evidence.model_copy(update={"supporting_document_ids": ids})})
 
 
 def clean_outputs(incident_date, **overrides):
     outputs = {
         document_reader_agent.name: DocumentReaderOutput(
             incident_date=incident_date, incident_type=None, vehicle=None,
-            missing_information=[], conflicting_information=[], summary="ok"),
+            missing_information=[], conflicting_information=[], summary="ok",
+            damage_evidence=CONFIRMED_DAMAGE),
         coverage_agent.name: CoverageOutput(
             recommendation="COVERAGE_SUPPORTED", reasoning="ok",
             cited_clause_ids=["CLS-COLL-001"], uncertainty=False),
@@ -109,7 +130,15 @@ def run(claim, policy, *, documents="default", outputs=None, fail_at=None, claus
     """Run the real workflow with MCP, RAG and agents mocked."""
     if documents == "default":
         documents = documents_for(claim)
-    outputs = outputs or clean_outputs(claim["incident_date"])
+    outputs = dict(outputs or clean_outputs(claim["incident_date"]))
+    reader = outputs.get(document_reader_agent.name)
+    evidence = getattr(reader, "damage_evidence", None)
+    if evidence is not None and evidence.supporting_document_ids == [ALL_READABLE]:
+        inventory = {d.get("document_id") for d in claim.get("documents") or []}
+        readable = [d["document_id"] for d in documents or []
+                    if d.get("document_id") in inventory and isinstance(d.get("content"), str) and d["content"].strip()]
+        outputs[document_reader_agent.name] = reader.model_copy(
+            update={"damage_evidence": evidence.model_copy(update={"supporting_document_ids": readable})})
 
     def fake_run_sync(agent, prompt):
         if agent.name == fail_at:

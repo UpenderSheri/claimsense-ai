@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from claimsense_agents.document_reader_agent import document_reader_agent
 from claimsense_eval import runner as eval_runner
 from claimsense_eval.loader import load_dataset
 from claimsense_eval.report import build_report, write_report
@@ -48,9 +49,12 @@ def bundle_file(tmp_path):
     return str(path)
 
 
-def scripted_outputs():
-    outputs = clean_outputs(DATE)
-    return {name: output.model_dump() for name, output in outputs.items()}
+def scripted_outputs(readable=("DOC-91001",)):
+    """Scripted (validator-suite) outputs; the Reader affirms the damage citing the
+    fixture's readable FNOL (Step 5.7B.4L)."""
+    outputs = {name: output.model_dump() for name, output in clean_outputs(DATE).items()}
+    outputs[document_reader_agent.name]["damage_evidence"]["supporting_document_ids"] = list(readable)
+    return outputs
 
 
 @pytest.fixture

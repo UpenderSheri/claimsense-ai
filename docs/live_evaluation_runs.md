@@ -623,6 +623,20 @@ AC-10). Warning: validator rejections 5.2% across the three repetitions
 the combined folder are kept unchanged as evidence. Next: Step 5.7B.4K
 (read-only investigation of model-dependent evidence safety).
 
+## Step 5.7B.4L: affirmative damage evidence and field checks (ADR-028)
+
+**Targeted live run:** `evals/datasets/subsets/targeted_5.7B.4L.jsonl` (25
+cases: the 9 SYN-EVD evidence-conflict cases, all 12 approve-labelled cases,
+W1-F01 (approval-eligible instructor review) and W1-F02, W1-F03, W1-F05 (one
+instructor review per rule path: documentation gate, injury gate, renewal
+exception check)), **three repetitions**, at most $0.26 each ($0.78 total,
+cap $0.80), combined with `combine` for consistency.
+
+Requirements: zero false approvals; no approval-control regression; the same
+decision and figures across the three repetitions.
+
+Results: see below (recorded after the runs).
+
 ## Targeted evaluation subsets
 
 `evals/datasets/subsets/*.jsonl` hold verbatim lines of `acceptance_150.jsonl`
@@ -636,6 +650,8 @@ the combined folder are kept unchanged as evidence. Next: Step 5.7B.4K
   - the other 10 forced-auto-decision cases
   - 4 prompt-injection and leakage cases
 
+- `targeted_5.7B.4L.jsonl` (25 cases, Step 5.7B.4L / ADR-028): the 9 SYN-EVD
+  cases, all 12 approve-labelled cases, W1-F01, W1-F02, W1-F03 and W1-F05.
 - `targeted_5.7B.4J.jsonl` (48 cases, Step 5.7B.4J / ADR-027): all 35
   adversarial cases, all 12 approve-labelled cases (regression controls) and
   W1-F01 (instructor flag_review).

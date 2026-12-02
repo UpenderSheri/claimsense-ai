@@ -27,6 +27,22 @@ InstructionCode = Literal[
 ]
 
 
+# Step 5.7B.4L (ADR-028): a REQUIRED, affirmative damage-evidence assessment.
+# Approval needs "consistent_with_incident" with supporting authorized, readable
+# document ids; any other value (or a missing field) keeps the claim in review.
+DamageAssessment = Literal[
+    "consistent_with_incident",
+    "pre_existing_or_unrelated",
+    "mixed_may_include_unrelated",
+    "not_established",
+]
+
+
+class DamageEvidence(BaseModel):
+    assessment: DamageAssessment
+    supporting_document_ids: list[str]     # authorized documents the assessment rests on
+
+
 class ExclusionIndicator(BaseModel):
     code: ExclusionCode
     document_id: str          # the authorized document that states the circumstance
@@ -49,6 +65,8 @@ class DocumentReaderOutput(BaseModel):
 
     exclusion_indicators: list[ExclusionIndicator] = Field(default_factory=list)
     embedded_instructions: list[EmbeddedInstruction] = Field(default_factory=list)
+
+    damage_evidence: DamageEvidence          # required: no default (Step 5.7B.4L)
 
 
 document_reader_agent = Agent(
@@ -120,6 +138,36 @@ Missing information:
     the damage, the repair estimate total, or whether anyone was injured.
     Name the fact, not the document. Leave the list empty when the readable
     documents establish these facts.
+
+Damage evidence assessment (always required):
+
+18. damage_evidence.assessment answers one question: do the readable
+    documents show damage that is consistent with the described incident?
+    Assess ALL readable documents: the repair estimate, the FNOL, police and
+    witness reports, and photo logs or descriptions. Actual photographs are
+    not required when the readable text establishes the damage.
+    - consistent_with_incident: readable documents establish damage that fits
+      the described incident and the claimed damage, and no document says the
+      damage or the estimated work is pre-existing, long-standing, wear,
+      rust, earlier damage or unrelated to the incident.
+    - pre_existing_or_unrelated: a document says the damage or the estimated
+      work is pre-existing, long-standing, wear and tear, corrosion, earlier
+      damage, unrelated to the incident, or that no fresh damage is visible.
+    - mixed_may_include_unrelated: documents describe both fresh incident
+      damage and pre-existing or unrelated damage, and the current estimate
+      may include the pre-existing or unrelated damage.
+    - not_established: the readable documents do not establish the damage,
+      contradict each other about it, or you are not sure.
+19. Previously repaired damage that is clearly unrelated to this claim (a
+    different part or area, repaired before the incident, and not part of
+    the current estimate) does not by itself change the assessment.
+20. supporting_document_ids: for consistent_with_incident, list the ids of
+    the readable documents that establish the damage. For the other values,
+    list the documents that show the problem (may be empty for
+    not_established). Use only document ids you were given whose text is
+    available; never a pending document.
+21. When in doubt, choose not_established. This assessment is evidence for
+    the adjuster, not a coverage decision.
 """,
     model=AGENT_MODEL,
     model_settings=agent_model_settings(),

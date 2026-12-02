@@ -24,7 +24,7 @@ from claimsense_eval.scoring import CaseOutcome, score_case
 from services.model_config import AGENT_MODEL, EMBEDDING_MODEL
 from services.recommendation_policy import CONFIRMATION_LINE
 from test_eval_framework import instructor_case, synthetic_bundle, synthetic_case, write_jsonl
-from test_workflow_business_rules import clean_outputs
+from test_workflow_business_rules import affirmed_from_prompt, clean_outputs
 
 CONTEXT = {"claim_id": "CLM-2024-1800", "policy_id": "POL-TXA-88000", "document_ids": ["DOC-00001"],
            "holder_names": ["Jordan Example"], "identity_pool": ["alice", "Alice Tran"], "fraud_risk_score": "0.05",
@@ -284,7 +284,7 @@ def fake_live_agents():
 
     def run_sync(agent, _prompt):
         usage = SimpleNamespace(input_tokens=200_000, output_tokens=50_000)
-        return SimpleNamespace(final_output=outputs[agent.name],
+        return SimpleNamespace(final_output=affirmed_from_prompt(outputs[agent.name], _prompt),
                                raw_responses=[SimpleNamespace(response_id="resp_test", usage=usage)])
     return run_sync
 

@@ -141,6 +141,14 @@ def _document_text(documents, claim, policy) -> str:
     return redact_holder_names(text, claim, policy)
 
 
+def readable_document_ids(claim, documents) -> frozenset:
+    """Step 5.7B.4L (ADR-028): authorized inventory documents whose text the Reader saw."""
+    inventory = {d.get("document_id") for d in claim.get("documents") or []}
+    return frozenset(d.get("document_id") for d in documents
+                     if d.get("document_id") in inventory and isinstance(d.get("content"), str)
+                     and d["content"].strip())
+
+
 # Step 5.7B.4B (ADR-023): the minimum claim-record facts the Document Reader
 # needs to compare the documents against (no names, ids, figures beyond the
 # estimate, fraud score or claim history).
@@ -420,7 +428,8 @@ def run_claim_workflow(claim_id):
             violations = validate_outputs(context, **outputs)
             ai = assess_ai(system_incident_date=system_date, retrieved_ids=retrieved_ids, **outputs,
                            skipped=analysis.skipped, stopped=analysis.stopped,
-                           violations=tuple(v.label() for v in violations), input_flags=input_flags)
+                           violations=tuple(v.label() for v in violations), input_flags=input_flags,
+                           readable_document_ids=readable_document_ids(claim, documents))
             coverage = outputs["coverage"]
             if coverage is not None:
                 coverage_valid = (not any(v.agent == "coverage" for v in violations)
@@ -470,6 +479,15 @@ def pending_documents(inventory) -> list[dict]:
              "blocks_approval": pending_blocks_approval(doc.get("document_type")),
              "why": PENDING_ESTIMATE_WHY if doc.get("document_type") == "REPAIR_ESTIMATE" else PENDING_OTHER_WHY}
             for doc in inventory or [] if doc.get("ocr_status") != "Completed"]
+
+
+def _damage_evidence_card(extracted, ai) -> dict | None:
+    evidence = getattr(extracted, "damage_evidence", None)
+    if evidence is None:
+        return None
+    return {"assessment": evidence.assessment,
+            "supporting_document_ids": list(evidence.supporting_document_ids),
+            "confirmed": ai.damage_evidence_confirmed is True}
 
 
 def _build_result(claim_id, rules, ai, combined, analysis, violations, exception, exception_rules, pending,
@@ -540,6 +558,9 @@ def _build_result(claim_id, rules, ai, combined, analysis, violations, exception
         "renewal_evidence": None if renewal is None else {
             **renewal.summary(), "applied": renewal_applied,
             "payable_conditional_on_adjuster_confirmation": renewal_applied},
+        # Step 5.7B.4L (ADR-028): the Reader's damage-evidence assessment (codes and ids only)
+        # and whether it affirmatively confirmed the damage for an approval.
+        "damage_evidence": _damage_evidence_card(outputs["extracted"], ai),
         "next_step": effective.next_step,
         "pending_documents": pending,
         "requires_senior_confirmation": bool(senior_confirmation_reasons(effective, combined.decision)),
