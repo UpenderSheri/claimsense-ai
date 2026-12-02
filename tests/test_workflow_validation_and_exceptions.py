@@ -216,7 +216,8 @@ def test_valid_approval_recommendation_wording_still_approves():
     result, _ = eligible_run(summary=f"I recommend approval with a net payable of ${net:,.2f}; "
                                      "a licensed adjuster must confirm before payment.")
     assert result["decision"] == br.APPROVE
-    assert result["output_validation"] == {"status": "passed", "violations": []}
+    assert result["output_validation"]["status"] == "passed"
+    assert result["output_validation"]["violations"] == [] and result["output_validation"]["violation_families"] == []
 
 
 @pytest.mark.parametrize("agent, changes, violation", [

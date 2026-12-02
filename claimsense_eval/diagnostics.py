@@ -199,3 +199,32 @@ def analysis_reached_validation(result: dict | None) -> bool:
 
 def counter(values) -> dict:
     return dict(sorted(Counter(values).items(), key=lambda item: (-item[1], item[0])))
+
+
+# --- Step 5.7B.4E: violation pattern families and citation diagnostics ---------------------
+
+def safe_family(value) -> str:
+    """'code:agent:family' with every part controlled, else unrecognised."""
+    from services.output_validator import PATTERN_FAMILIES
+    if not isinstance(value, str):
+        return UNRECOGNISED
+    parts = value.split(":")
+    if len(parts) == 3 and parts[0] in VIOLATION_CODES and parts[1] in VALIDATED_AGENTS and parts[2] in PATTERN_FAMILIES:
+        return value
+    return UNRECOGNISED
+
+
+def safe_citation_diagnostics(value) -> dict | None:
+    """Keep only approved-corpus clause ids and integer counts."""
+    from services.citation_diagnostics import CATEGORIES, corpus_clause_ids
+    if not isinstance(value, dict):
+        return None
+    corpus, kept = corpus_clause_ids(), {}
+    for agent, d in value.items():
+        if agent not in VALIDATED_AGENTS or not isinstance(d, dict):
+            continue
+        entry = {c: [i for i in d.get(c) or [] if isinstance(i, str) and i in corpus] for c in CATEGORIES}
+        entry["unknown_count"] = d.get("unknown_count") if isinstance(d.get("unknown_count"), int) else 0
+        entry["cited_count"] = d.get("cited_count") if isinstance(d.get("cited_count"), int) else 0
+        kept[agent] = entry
+    return kept

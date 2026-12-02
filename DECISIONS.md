@@ -1304,3 +1304,82 @@ the approval.)
 - Tests: injury cases in `tests/test_evidence_reasoning.py` (record No and
   document injury, both Yes, both No, missing or ambiguous record, mandatory
   outcomes, clean approval).
+
+---
+
+## ADR-024 — Citation Quality: Coverage Agent Is the Only Citing Agent
+
+**Date:** December 2, 2026\
+**Status:** Accepted (Step 5.7B.4E), after the Step 5.7B.4D investigation.
+Citation validation, AC-4 grounding checks, retrieval (queries, ChromaDB,
+embedding model, top-k), decision-claim patterns, labels and thresholds are
+unchanged.
+
+### Context
+
+In run r3, 50 of 52 rejected analyses were citation rejections: 36
+`invalid_final_citations` and 14 `invalid_coverage_citations`.
+
+- **Where they happened:** 49 of the 50 occurred when the authoritative
+  business-rule findings showed the agents a rule-source clause (e.g.
+  CLS-FRD-007, INJ-008, TL-005, DOC-009) that had not been retrieved. With no
+  rule clause shown (eligible claims), there were 0 rejections.
+- **The Final agent's position:** it had no retrieved list and no clear
+  citing rule, yet its citations had to be a subset of the Coverage agent's.
+- **No effect on decisions:** the rejections never changed a decision,
+  because they occurred only on claims the rules already decided. They did
+  drive the 40.9% R1 early warning.
+
+### Decision
+
+1. **Coverage agent.**
+   - Its prompt carries `CITABLE CLAUSE IDS`: exactly this run's retrieved ids.
+   - The authoritative block now states that rule-finding clause ids are
+     deterministic rule sources: business-rule context, not citable unless
+     listed as citable.
+   - Its validation is **unchanged**: empty, unknown and non-retrieved
+     citations are still rejected.
+2. **Final agent.**
+   - `cited_clause_ids` and `coverage_reasoning` are removed from its output.
+   - It is told not to produce citations and not to add coverage findings,
+     provisions or clause ids; it restates the Coverage agent's conclusion and
+     explains the fraud findings.
+   - `assess_ai` no longer checks Final citations.
+3. **The card keeps its contract** (same keys).
+   - `cited_clause_ids` holds the Coverage agent's **validated** citations
+     (non-empty and within this run's retrieval).
+   - `coverage_reasoning` is the Coverage agent's reasoning, the text those
+     citations support.
+   - `summary` and `fraud_reasoning` come from the Final agent.
+   - `rule_source_clauses` stay separate.
+4. **The Final agent cannot introduce new coverage assertions by citation.**
+   A clause id in the Final agent's text must be one of the Coverage agent's
+   validated citations, or a rule source (a deterministic reference, not a
+   citation); otherwise the output is invalid (`unsupported_clause_reference`).
+   The other text checks are unchanged: amounts, documents, other records,
+   names, tokens, review waivers and decision claims.
+5. **Diagnostics** (codes and approved-corpus ids only).
+   - `output_validation.citation_diagnostics.coverage` classifies what the
+     Coverage agent cited: `retrieved_only`, `retrieved_and_rule_source`,
+     `rule_source_only`, `corpus_other`, and `unknown_count` (count only;
+     never the id or text).
+   - `output_validation.violation_families` names the pattern family that
+     matched each `unauthorized_decision_claim` or `human_confirmation_disclaimed`
+     violation (for example `final_decision_phrase`), never the text.
+   - Checkpoints and reports keep them through the allowlist.
+
+### Consequences and limitations
+
+- **Removes a failure mode:** the 36-case Final-citation failure is removed
+  by design, without accepting non-retrieved clauses.
+- **Coverage rejections:** the 14 depend on the model following the citable
+  list (measured by the targeted live run).
+- **AC-4 grounding (card-level heuristic) is unchanged.** Card coverage
+  statements now come from the citing agent. A Final-agent statement that
+  uses coverage vocabulary without naming a clause is still counted by the
+  heuristic, the documented limitation of AC-4 grounding.
+- **Decision patterns unchanged:** the families make over-matching visible
+  first. Step 5.7B.4D showed "The final decision is made by a licensed
+  adjuster" is flagged.
+- **Regression tests:** `tests/test_citation_quality.py`; the old
+  Final-citation tests now test the Final text rule.

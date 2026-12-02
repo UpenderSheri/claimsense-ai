@@ -6,6 +6,9 @@ from services.model_config import AGENT_MODEL, agent_model_settings
 
 
 class FinalRecommendationOutput(BaseModel):
+    """Step 5.7B.4E (ADR-024): no citations and no coverage reasoning of its own.
+    The card carries the Coverage Agent's validated citations and reasoning,
+    attached by the application; this agent synthesises, it does not cite."""
     recommendation: Literal[
         "COVERAGE_SUPPORTED",
         "COVERAGE_ISSUE",
@@ -13,9 +16,7 @@ class FinalRecommendationOutput(BaseModel):
         "NEEDS_REVIEW",
     ]
     summary: str
-    coverage_reasoning: str
     fraud_reasoning: str
-    cited_clause_ids: list[str]
     uncertainty: bool
     human_review_required: bool = True
 
@@ -33,14 +34,20 @@ Combine the supplied Coverage Agent and Fraud/SIU Agent findings.
 Rules:
 1. Never approve, deny, or pay a claim.
 2. A human adjuster always makes the final decision.
-3. Use only the supplied evidence. Do not invent facts.
-4. Preserve valid policy clause citations from the Coverage Agent.
-5. If SIU referral is supported, recommend REFER_SIU.
-6. If additional review is required, recommend NEEDS_REVIEW.
-7. Otherwise preserve the Coverage Agent recommendation.
-8. Explain coverage and fraud findings separately.
-9. Set human_review_required to true.
-10. If evidence is incomplete or conflicting, set uncertainty to true.
+3. Use only the supplied findings. Do not invent facts.
+4. Do not produce citations. The Coverage Agent's validated clause
+   citations and its coverage reasoning are attached to the card by the
+   system.
+5. Do not add coverage findings, policy provisions or clause IDs that the
+   Coverage Agent did not give. In summary, state the recommendation and
+   restate (never extend) the Coverage Agent's conclusion. Clause IDs in the
+   business-rule facts are rule sources, not citations.
+6. If SIU referral is supported, recommend REFER_SIU.
+7. If additional review is required, recommend NEEDS_REVIEW.
+8. Otherwise preserve the Coverage Agent recommendation.
+9. In fraud_reasoning, explain the Fraud/SIU findings.
+10. Set human_review_required to true.
+11. If evidence is incomplete or conflicting, set uncertainty to true.
 
 Return the structured output.
 """,

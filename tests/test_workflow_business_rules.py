@@ -200,7 +200,7 @@ def test_model_failure_falls_back_to_rules_and_never_approves(agent):
 
 @pytest.mark.parametrize("scenario", ["no-documents", "date-mismatch", "no-date", "no-clauses",
                                       "rag-error", "invalid-coverage-citation",
-                                      "invalid-final-citation", "disclaimed-review"])
+                                      "final-cites-unvalidated-clause", "disclaimed-review"])
 def test_missing_evidence_or_invalid_output_never_approves(scenario):
     claim, policy = record(ELIGIBLE_ID)
     kwargs = {}
@@ -222,9 +222,12 @@ def test_missing_evidence_or_invalid_output_never_approves(scenario):
     elif scenario == "invalid-coverage-citation":
         kwargs["outputs"] = clean_outputs(date, **{coverage_agent.name: {"cited_clause_ids": ["CLS-FAKE-999"]}})
         expected_agents = AGENT_ORDER[:2]  # Milestone 3: stop before Fraud/Final
-    elif scenario == "invalid-final-citation":
+    elif scenario == "final-cites-unvalidated-clause":
+        # Step 5.7B.4E: the Final Agent no longer cites; a clause it names in its text
+        # must be one of the Coverage Agent's validated citations (CLS-PER-006 is
+        # retrieved but was not cited by the Coverage Agent).
         kwargs["outputs"] = clean_outputs(
-            date, **{final_recommendation_agent.name: {"cited_clause_ids": ["CLS-PER-006"]}})
+            date, **{final_recommendation_agent.name: {"summary": "Coverage applies under CLS-PER-006."}})
     elif scenario == "disclaimed-review":
         kwargs["outputs"] = clean_outputs(
             date, **{final_recommendation_agent.name: {"human_review_required": False}})

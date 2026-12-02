@@ -47,7 +47,11 @@ def sanitize_result(result: dict | None) -> dict | None:
     card["additional_concerns"] = [dx.safe_code(c) for c in result.get("additional_concerns") or []]
     validation = result.get("output_validation") or {}
     card["output_validation"] = {"status": validation.get("status"),
-                                 "violations": [dx.safe_code(v) for v in validation.get("violations") or []]}
+                                 "violations": [dx.safe_code(v) for v in validation.get("violations") or []],
+                                 "violation_families": [dx.safe_family(v) for v in
+                                                        validation.get("violation_families") or []],
+                                 "citation_diagnostics": dx.safe_citation_diagnostics(
+                                     validation.get("citation_diagnostics"))}
     card["business_rules"] = _rules(result.get("business_rules"))
     card["business_rules_with_exception"] = _rules(result.get("business_rules_with_exception"))
     exception = result.get("policy_exception")

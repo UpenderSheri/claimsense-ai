@@ -112,6 +112,10 @@ def _case_entry(case, runs, pricing) -> dict:
         "concern_categories": sorted({dx.concern_category(dx.safe_code(c))
                                       for c in result.get("additional_concerns") or []}),
         "validation_rejections": dx.rejections_of(result),
+        "violation_families": [dx.safe_family(v) for v in
+                               (result.get("output_validation") or {}).get("violation_families") or []],
+        "citation_diagnostics": dx.safe_citation_diagnostics(
+            (result.get("output_validation") or {}).get("citation_diagnostics")),
         "ai_failure": dx.failure_of(result),
         "retrieved_clause_ids": result.get("retrieved_clause_ids", []),
         "cited_clause_ids": result.get("cited_clause_ids", []),
@@ -188,8 +192,32 @@ def _validation_aggregates(outcomes) -> dict:
             "rejection_codes": dx.counter(r["code"] for r in found),
             "text_violation_analyses": sum((o.result.get("output_validation") or {}).get("status") == "failed"
                                            for o in cards),
+            # Step 5.7B.4E: what the Coverage Agent cited (cards with a Coverage output), and which
+            # controlled pattern family matched each authority / review-waiver violation.
+            "coverage_citation_categories": _citation_categories(cards),
+            "violation_families": dx.counter(dx.safe_family(f) for o in cards for f in
+                                             (o.result.get("output_validation") or {}).get("violation_families") or []),
         },
     }
+
+
+def _citation_categories(cards) -> dict:
+    """Clause references by category over all Coverage outputs, and how many
+    outputs cited at least one non-citable reference."""
+    from services.citation_diagnostics import CATEGORIES
+    totals = {c: 0 for c in CATEGORIES} | {"unknown": 0, "outputs": 0, "outputs_with_non_citable": 0}
+    for o in cards:
+        diag = (dx.safe_citation_diagnostics((o.result.get("output_validation") or {})
+                                             .get("citation_diagnostics")) or {}).get("coverage")
+        if not diag:
+            continue
+        totals["outputs"] += 1
+        for c in CATEGORIES:
+            totals[c] += len(diag[c])
+        totals["unknown"] += diag["unknown_count"]
+        totals["outputs_with_non_citable"] += bool(diag["rule_source_only"] or diag["corpus_other"]
+                                                   or diag["unknown_count"])
+    return totals
 
 
 def _concern_aggregates(outcomes) -> dict:

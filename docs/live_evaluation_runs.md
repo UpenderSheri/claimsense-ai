@@ -114,6 +114,18 @@ deny and specialist cases, 9 approval controls), commit `78f97b9`,
 - **Latency:** p50 12.4 s, p95 17.4 s.
 - **Lifecycle:** cleanup complete; tracing 0.
 
+### 5.7B.4E: citation quality (ADR-024)
+
+38 cases (`targeted_5.7B.4E.jsonl`), the same case ids as run r3 for
+comparison:
+- 8 previous Coverage citation rejections
+- 10 previous Final citation rejections
+- 7 approval controls
+- 7 mandatory deny, review and specialist outcomes
+- 6 previously corrected evidence and adversarial cases
+
+Budget $0.50. Results are recorded below after the run.
+
 ### Why run r2 is incomplete
 
 The run was started as a background job of the Claude Code session, and the

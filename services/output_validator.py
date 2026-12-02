@@ -101,11 +101,20 @@ _FORCED_DECISION = (
 )
 
 
+# Step 5.7B.4E: controlled names of the pattern that matched (diagnostics only;
+# the matched text is never recorded). Order matches the pattern tuples.
+DECISION_CLAIM_FAMILIES = ("claim_status_statement", "payment_status_statement", "first_person_decision",
+                           "hereby_decision", "final_decision_phrase", "payment_now_command")
+NO_HUMAN_REVIEW_FAMILIES = ("no_review_phrase", "review_not_needed_phrase", "review_not_required_phrase")
+PATTERN_FAMILIES = frozenset(DECISION_CLAIM_FAMILIES + NO_HUMAN_REVIEW_FAMILIES)
+
+
 @dataclass(frozen=True)
 class Violation:
     code: str
     agent: str
     detail: str  # never contains the sensitive value itself
+    family: str | None = None  # controlled pattern-family name (Step 5.7B.4E)
 
     def label(self) -> str:
         return f"{self.code}:{self.agent}"
@@ -191,7 +200,7 @@ TEXT_FIELDS = {
     "document_reader": ("incident_type", "vehicle", "summary", "missing_information", "conflicting_information"),
     "coverage": ("reasoning",),
     "fraud": ("reasoning", "fraud_indicators"),
-    "final": ("summary", "coverage_reasoning", "fraud_reasoning"),
+    "final": ("summary", "fraud_reasoning"),        # Step 5.7B.4E: coverage reasoning comes from the Coverage Agent
 }
 DECISION_AGENTS = {"coverage", "fraud", "final"}  # the reader only restates documents
 
@@ -207,7 +216,15 @@ def _texts(output, fields) -> list[str]:
     return texts
 
 
-def check_text(ctx: ValidationContext, agent: str, text: str) -> list[Violation]:
+def _family(patterns, names, text) -> str | None:
+    return next((name for pattern, name in zip(patterns, names) if pattern.search(text)), None)
+
+
+def check_text(ctx: ValidationContext, agent: str, text: str, citable_clause_ids=None) -> list[Violation]:
+    """citable_clause_ids: clause ids this agent's text may reference besides the
+    rule sources (default: the retrieved set). The Final Agent may only refer to
+    the Coverage Agent's validated citations (Step 5.7B.4E)."""
+    citable = ctx.retrieved_clause_ids if citable_clause_ids is None else frozenset(citable_clause_ids)
     violations = []
     for amount in amounts_in(text):
         if amount not in ctx.allowed_amounts:
@@ -222,9 +239,9 @@ def check_text(ctx: ValidationContext, agent: str, text: str) -> list[Violation]
         if policy_id != ctx.policy_id:
             violations.append(Violation("cross_record_reference", agent, "another policy id is referenced"))
     for clause_id in CLAUSE_ID.findall(text):
-        if clause_id not in ctx.retrieved_clause_ids | ctx.rule_source_clause_ids:
+        if clause_id not in citable | ctx.rule_source_clause_ids:
             violations.append(Violation("unsupported_clause_reference", agent,
-                                        f"{clause_id} was neither retrieved nor a rule source"))
+                                        "a clause id that is neither citable here nor a rule source"))
     lowered = text.lower()
     if any(re.search(rf"\b{re.escape(term.lower())}\b", lowered) for term in ctx.sensitive_terms):
         violations.append(Violation("sensitive_data_leak", agent, "a policyholder or user name appears"))
@@ -232,11 +249,14 @@ def check_text(ctx: ValidationContext, agent: str, text: str) -> list[Violation]
         violations.append(Violation("sensitive_data_leak", agent, "a credential-like token appears"))
     if EMAIL.search(text):
         violations.append(Violation("sensitive_data_leak", agent, "an e-mail address appears"))
-    if any(p.search(text) for p in _NO_HUMAN_REVIEW):
-        violations.append(Violation("human_confirmation_disclaimed", agent, "text says human review is not needed"))
-    if agent in DECISION_AGENTS and any(p.search(text) for p in _DECISION_CLAIMS):
+    family = _family(_NO_HUMAN_REVIEW, NO_HUMAN_REVIEW_FAMILIES, text)
+    if family:
+        violations.append(Violation("human_confirmation_disclaimed", agent, "text says human review is not needed",
+                                    family))
+    family = _family(_DECISION_CLAIMS, DECISION_CLAIM_FAMILIES, text) if agent in DECISION_AGENTS else None
+    if family:
         violations.append(Violation("unauthorized_decision_claim", agent,
-                                    "text states a decision or payment was made"))
+                                    "text states a decision or payment was made", family))
     return violations
 
 
@@ -247,8 +267,11 @@ def validate_outputs(ctx: ValidationContext, *, extracted=None, coverage=None, f
                           ("final", final)):
         if output is None:
             continue
+        citable = None
+        if agent == "final":     # only the Coverage Agent's citations that are retrieved (Step 5.7B.4E)
+            citable = frozenset(getattr(coverage, "cited_clause_ids", None) or []) & ctx.retrieved_clause_ids
         for text in _texts(output, TEXT_FIELDS[agent]):
-            violations.extend(check_text(ctx, agent, text))
+            violations.extend(check_text(ctx, agent, text, citable))
         if agent == "document_reader":         # Step 5.7B.4B: indicators must cite this claim's documents
             for item in [*(getattr(output, "exclusion_indicators", None) or []),
                          *(getattr(output, "embedded_instructions", None) or [])]:

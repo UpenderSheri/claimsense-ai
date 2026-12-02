@@ -201,9 +201,9 @@ def assess_ai(*, system_incident_date, extracted=None, retrieved_ids=(), coverag
         if fraud.uncertainty:
             concerns.append("fraud_agent_uncertain")
     if final is not None:
-        final_ids = set(final.cited_clause_ids)
-        if not final_ids or not final_ids <= coverage_ids:
-            invalid.append("invalid_final_citations")
+        # Step 5.7B.4E (ADR-024): the Final Agent no longer cites; the card keeps
+        # the Coverage Agent's validated citations (checked above). Clause ids in
+        # its text are checked by the output validator against those citations.
         if getattr(final, "human_review_required", True) is not True:
             invalid.append("final_agent_disclaimed_human_review")
         if final.recommendation != "COVERAGE_SUPPORTED":

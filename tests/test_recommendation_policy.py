@@ -102,8 +102,6 @@ def test_agent_concerns_are_detected_on_validated_output(overrides, concern):
     ({"retrieved_ids": []}, "no_policy_clauses_retrieved"),
     ({"coverage": coverage(cited_clause_ids=[])}, "invalid_coverage_citations"),
     ({"coverage": coverage(cited_clause_ids=["CLS-INVENTED-999"])}, "invalid_coverage_citations"),
-    ({"final": final(cited_clause_ids=[])}, "invalid_final_citations"),
-    ({"final": final(cited_clause_ids=["CLS-PER-006"])}, "invalid_final_citations"),  # retrieved, not cited by coverage
     ({"final": final(human_review_required=False)}, "final_agent_disclaimed_human_review"),
 ])
 def test_invalid_outputs_are_never_validated(overrides, problem):
@@ -251,3 +249,15 @@ def test_model_facts_hide_the_rule_decision_and_da1_hint():
     assert facts["figures"]["net_payable_usd"] == "1000.00"
     assert "first_pass_band_unresolved" not in text
     assert "eligible" not in text and "rule_decision" not in text
+
+
+def test_final_agent_cannot_carry_citations_of_its_own():
+    """Step 5.7B.4E (ADR-024): the Final Agent's schema has no citation field;
+    a stray citation from the model is dropped and plays no part in validation."""
+    from claimsense_agents.final_recommendation_agent import FinalRecommendationOutput
+    assert "cited_clause_ids" not in FinalRecommendationOutput.model_fields
+    assert "coverage_reasoning" not in FinalRecommendationOutput.model_fields
+    stray = FinalRecommendationOutput.model_validate({**final().model_dump(), "cited_clause_ids": ["CLS-FAKE-999"]})
+    assert "cited_clause_ids" not in stray.model_dump()
+    ai = full(final=stray)
+    assert ai.status == rp.VALIDATED and "invalid_final_citations" not in ai.concerns
