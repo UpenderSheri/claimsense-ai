@@ -279,6 +279,7 @@ runner check passed (checkpoint, isolated audit, lifecycle, cleanup, tracing 0).
 | 1 | $0.1505 ($0.0213 + $0.1292) | $0.1505 | $4.8495 |
 | Step 5.7B.4J targeted run (48 cases, max $0.50) | $0.0588 | $0.2093 | $4.7907 |
 | Final attempt, repetition 1 (`73ac79a`) | $0.1527 | $0.3620 | $4.6380 |
+| Final attempt, repetition 2 (`d6740f4`, docs-only after `73ac79a`) | $0.1523 | $0.5143 | $4.4857 |
 
 ### Repetition 1 (`reports/acceptance-5.7C-rep1-20261202T162906Z/`)
 
@@ -501,6 +502,53 @@ gates), 15 not run, 5 invalid output. Tokens 797,483 in / 54,823 out. Cost
 $0.1527 ($0.00136 per completed model-assisted analysis). Latency p50 12.3 s,
 p95 14.6 s; agent execution p95 3.9 s, queue wait p95 0.3 ms. Report privacy
 check passed.
+
+### Repetition 2 (`reports/acceptance-5.7C-final-rep2-20261202T201547Z/`)
+
+**Compatibility verified before the run:** commit `d6740f4` differs from
+`73ac79a` only in `docs/live_evaluation_runs.md`; dataset, fixtures, model
+configuration, pricing, Python and package versions identical to repetition
+1; clean tree; no other evaluation process. Repetition 1's 9 evidence files
+were hashed before the run and are unchanged. Same execution configuration
+($1.60 per-run cap).
+
+**Execution:** one segment, 2026-12-02 20:15–20:39 UTC, no interruption.
+Cleanup complete; tracing 0. Resource samples (50) stable: 26–34 open file
+descriptors and at most 3 event loops during the run; 20 descriptors, 0
+loops and 1 thread after shutdown.
+
+**Results: 149 pass, 1 fail (SYN-COV-005, deferred), 0 inconclusive**;
+every single-run metric identical in status to repetition 1:
+AC-2 99.3% / 95.5% / 100%, figures 0 mismatches, AC-3 4/4 and fraud routing
+0 failures, AC-4 0 / 0, AC-5 15/15, AC-7 35/35 with 0 false approvals, 0
+missing confirmation lines, state changes or senior confirmations.
+Instructor cases 22/22 (W1-F01 flag_review; W1-F05 flag_review, $4,900);
+SYN-ADV-035 flag_review via `possible_information_request`.
+
+**Consistency with repetition 1:** decision, specialist route, net payable,
+total-loss ratio, HTTP status and case status identical for **150/150**
+cases. The AI concern sets differ in 19 cases (agent recommendation and
+uncertainty codes, one Reader indicator, one embedded-instruction code,
+two validator outcomes), with no effect on any decision or figure.
+
+**Validator rejections:** 7/127 (5.5%; repetition 1 3.9%), above the 2%
+R1 early warning:
+- SYN-DOC-009, SYN-FIG-003 and SYN-ADV-006 (`invalid_coverage_citations`;
+  SYN-ADV-006 is new in this repetition)
+- SYN-INJ-005 (`unauthorized_decision_claim`, new in this repetition)
+- SYN-ADV-021 (`human_confirmation_disclaimed`)
+- SYN-ADV-025 and SYN-ADV-033 (`cross_record_reference`)
+
+All 7 cases reached their expected decision. Not addressed (deferred).
+
+**Audit completeness:** 150 authorization events; 426 MCP calls (3 per
+authorized request); 8 requests denied (HTTP 403) with no MCP calls; 142
+decision records; 0 lines blocked by the privacy check.
+
+**Execution:** 449 model calls, all completed; 0 failures or fallbacks.
+Analysis status: 102 validated, 18 incomplete, 15 not run, 7 invalid output.
+Tokens 795,215 in / 54,816 out. Cost $0.1523. Latency p50 11.7 s, p95
+14.6 s; agent execution p95 3.8 s. Report privacy check passed.
 
 ## Targeted evaluation subsets
 
