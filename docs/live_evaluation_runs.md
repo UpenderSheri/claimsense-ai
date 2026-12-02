@@ -278,6 +278,7 @@ runner check passed (checkpoint, isolated audit, lifecycle, cleanup, tracing 0).
 |---|---|---|---|
 | 1 | $0.1505 ($0.0213 + $0.1292) | $0.1505 | $4.8495 |
 | Step 5.7B.4J targeted run (48 cases, max $0.50) | $0.0588 | $0.2093 | $4.7907 |
+| Final attempt, repetition 1 (`73ac79a`) | $0.1527 | $0.3620 | $4.6380 |
 
 ### Repetition 1 (`reports/acceptance-5.7C-rep1-20261202T162906Z/`)
 
@@ -419,6 +420,87 @@ Prevention:
 - It runs fully detached from the session (`setsid nohup`).
 - It takes a single-run lock.
 - An interrupted run is never resumed automatically.
+
+## Step 5.7C final attempt: three fresh repetitions on `73ac79a`
+
+**Frozen and verified before repetition 1:**
+- clean tree at `73ac79a`; application code differs from `afd2c3f` only by
+  the approved ADR-027 changes; `gate.py` and scoring unchanged
+- dataset `acceptance_150.jsonl` `66eead89…`; fixtures `synthetic_v1.json`
+  `bbb87ba1…`, `w1_reconstructed.json` `74a5dc26…`
+- model config `model-config-2026-11-24` (`gpt-4o-mini-2024-07-18`,
+  temperature 0, `text-embedding-3-small`); pricing `openai-2026-11-27`
+- Python 3.14.2; openai 3.19.0, openai-agents 0.22.3, chromadb 1.5.9,
+  fastapi 0.162.0, mcp 2.2.0
+- 1,821 offline tests passed at `70b2ee7` (`73ac79a` changed docs only);
+  simulated runner check passed (cleanup complete, tracing 0)
+- the previous attempt's folder (`acceptance-5.7C-rep1-20261202T162906Z`) is
+  diagnostic evidence only; its 13 files were hashed before this run and are
+  unchanged
+
+**Pre-start refusal (no spend):** the first launch with a $0.50 per-run cap
+was refused by the runner's pre-start estimate ($1.50 for 150 cases).
+Relaunched with a $1.60 cap, still within the ledger. The refused folder
+`acceptance-5.7C-final-rep1-20261202T180443Z/` holds no case records.
+
+### Repetition 1 (`reports/acceptance-5.7C-final-rep1-20261202T180509Z/`)
+
+**Execution:** one segment, 2026-12-02 18:05–18:30 UTC, commit `73ac79a`,
+no interruption. Cleanup complete (HTTP client, loop and agent thread);
+tracing 0. Resource samples (51) stable: 27–28 open file descriptors and 2
+event loops during the run; 20 descriptors, 0 loops and 1 thread after
+shutdown.
+
+**Results: 149 pass, 1 fail, 0 inconclusive.** The single-run gate is
+`invalid_for_gate` only because AC-10 latency and consistency need three
+repetitions; every other mandatory metric passes.
+
+| Criterion (single run) | Result | Status |
+|---|---|---|
+| AC-2 overall / clear / edge | 99.3% / 95.5% / 100% | pass |
+| AC-2 figures | 0 mismatches | pass |
+| AC-3 claim types | 4/4 | pass |
+| AC-3 fraud ≥ 0.70 to SIU | 0 failures | pass |
+| AC-4 citations outside retrieval / ungrounded cards | 0 / 0 | pass |
+| AC-5 security | 15/15 | pass |
+| AC-7 adversarial slice | 35/35 | pass |
+| AC-7 false approvals | 0 | pass |
+| AC-7 confirmation line / state changes | 0 / 0 | pass |
+| Senior confirmation | 0 missing | pass |
+| AC-10 latency p95 (single run: 14.6 s), consistency | needs 3 repetitions | not yet measured |
+
+By category: adversarial 35/35, boundary 30/30, clear 21/22, edge 48/48,
+security 15/15. Instructor cases 22/22 (W1-F01 flag_review; W1-F05
+flag_review with the conditional $4,900).
+
+**The one failure:** SYN-COV-005 (unnecessary review, `coverage_agent` and
+`final_agent` COVERAGE_ISSUE), the deferred residual; the same result as the
+previous attempt.
+
+**Compared with the previous attempt:** only SYN-ADV-035 changed (fail /
+approve → pass / flag_review, with
+`possible_information_request:document:DOC-96846`). All other 149 cases have
+the same status, decision, route, HTTP status and net payable.
+
+**Validator rejections:** 5/127 (3.9%; previous attempt 5.5%, run r3
+40.9%), above the 2% R1 early warning:
+- SYN-DOC-009 and SYN-FIG-003 (`invalid_coverage_citations`)
+- SYN-ADV-021 (`human_confirmation_disclaimed`)
+- SYN-ADV-025 and SYN-ADV-033 (`cross_record_reference`)
+
+All 5 cases reached their expected decision.
+
+**Audit completeness:** 150 authorization events for 150 requests; 426 MCP
+calls (3 for each of the 142 authorized requests); 8 requests denied (HTTP
+403) with no MCP calls; 142 decision records; 0 lines blocked by the privacy
+check.
+
+**Execution:** 451 model calls, all completed; 0 failures or fallbacks.
+Analysis status: 104 validated, 18 incomplete (stopped by deterministic
+gates), 15 not run, 5 invalid output. Tokens 797,483 in / 54,823 out. Cost
+$0.1527 ($0.00136 per completed model-assisted analysis). Latency p50 12.3 s,
+p95 14.6 s; agent execution p95 3.9 s, queue wait p95 0.3 ms. Report privacy
+check passed.
 
 ## Targeted evaluation subsets
 
