@@ -61,7 +61,9 @@ def sanitize_result(result: dict | None) -> dict | None:
         "problems": [p if p in dx.EXCEPTION_PROBLEMS else dx.UNRECOGNISED for p in exception.get("problems") or []],
         "clause_id": exception.get("clause_id"), "document_id": exception.get("document_id")}
     card["pending_documents"] = [{"document_id": d.get("document_id"), "document_type": d.get("document_type"),
-                                  "ocr_status": d.get("ocr_status")} for d in result.get("pending_documents") or []]
+                                  "ocr_status": d.get("ocr_status"),
+                                  "blocks_approval": d.get("blocks_approval") if d.get("blocks_approval") in
+                                  (True, False, None) else None} for d in result.get("pending_documents") or []]
     execution = result.get("model_execution") or {}
     card["model_execution"] = {
         "calls": [{k: c.get(k) for k in CALL_FIELDS} for c in execution.get("calls") or []],

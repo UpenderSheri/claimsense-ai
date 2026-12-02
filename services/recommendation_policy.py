@@ -106,15 +106,33 @@ def rules_summary(rule_result: br.RuleResult) -> dict:
     }
 
 
-def model_facts(rule_result: br.RuleResult) -> dict:
+POLICY_PERIOD_NOTE = (
+    "CLS-PER-006: the recorded policy period dates decide, from policy_start through policy_end "
+    "INCLUSIVE. Administrative policy_status does not determine coverage for the incident date. "
+    "This is only the policy-period check, not overall coverage eligibility. A renewal exception, "
+    "if any, is assessed separately and never moves a loss into the recorded period."
+)
+
+
+def model_facts(rule_result: br.RuleResult, claim: dict | None = None, policy: dict | None = None) -> dict:
     """The deterministic facts given to the agents as authoritative.
 
     The rules engine's own decision, DA-1 eligibility and the DA-1 reason are
     deliberately NOT shown to the agents: telling a model that "no concerns"
-    leads to an approval recommendation would bias it towards raising none."""
+    leads to an approval recommendation would bias it towards raising none.
+    Step 5.7B.4I: policy_period, the RECORDED-period result of the same date
+    calculation gate 2 uses (business_rules.recorded_policy_period)."""
     summary = rules_summary(rule_result)
     findings = [r for r in summary["reasons"] if r["code"] != "first_pass_band_unresolved"]
-    return {"figures": summary["figures"], "rule_findings": findings}
+    facts = {"figures": summary["figures"], "rule_findings": findings}
+    if claim is not None and policy is not None:
+        within = br.recorded_policy_period(claim, policy)
+        if within is not None:
+            facts["policy_period"] = {"incident_within_recorded_policy_period": within,
+                                      "policy_start": policy.get("policy_start"),
+                                      "policy_end": policy.get("policy_end"), "end_date_inclusive": True,
+                                      "note": POLICY_PERIOD_NOTE}
+    return facts
 
 
 SENIOR_DENIAL_LINE = ("A coverage denial is only a recommendation for a senior adjuster to sign "

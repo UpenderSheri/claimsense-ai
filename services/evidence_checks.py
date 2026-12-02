@@ -83,6 +83,90 @@ def prior_claims_flags(claim: dict) -> tuple[str, ...]:
     return (MULTIPLE_PRIOR_CLAIMS,) if count >= PRIOR_CLAIMS_REVIEW_THRESHOLD else ()
 
 
+# --- Step 5.7B.4I (ADR-026, PA-DOC-1): pending-document policy ------------------------
+#
+# Only documents that EXIST in the claim's authorized inventory and are not
+# OCR-Completed are considered; an absent document never raises a concern here
+# (no new requirement that a claim must have a police report or witness
+# statement). Pending documents stay listed on the card (pending_documents).
+#   REPAIR_ESTIMATE  unchanged: DEC-009 gate 5 (instructor documentation rule)
+#   POLICE_REPORT, WITNESS_STATEMENT  blocking proof-of-loss concern (project
+#                    assumption PA-DOC-1, not an explicit instructor requirement)
+#   FNOL_FORM        blocking unless readable alternative evidence satisfies
+#                    PE-FNOL: a readable repair estimate, at least one readable
+#                    non-FNOL document of this claim stating the recorded date of
+#                    loss, and no readable document stating a different loss date
+#   DAMAGE_PHOTOS, RENTAL_RECEIPT  not blocking (supplementary)
+#   MEDICAL_REPORT   unchanged: gates 4 and 5 (injury and documentation rules)
+#   PREMIUM_RECEIPT  unchanged: renewal-evidence classification (ADR-025)
+#   anything else    conservative blocking concern
+PROOF_OF_LOSS = {"POLICE_REPORT": "police_report", "WITNESS_STATEMENT": "witness_statement"}
+SUPPLEMENTARY = frozenset({"DAMAGE_PHOTOS", "RENTAL_RECEIPT"})
+HANDLED_ELSEWHERE = frozenset({"REPAIR_ESTIMATE", "MEDICAL_REPORT", "PREMIUM_RECEIPT"})
+PENDING_FNOL_REASONS = ("no_readable_repair_estimate", "loss_date_not_confirmed", "conflicting_loss_dates")
+PENDING_UNKNOWN = "pending_document_unknown_type"
+_LOSS_SENTENCE = re.compile(r"\b(?:loss|incident|accident|collision|occurred|happened)\b", re.IGNORECASE)
+
+
+def _iso_date(value):
+    from datetime import date
+    try:
+        return date.fromisoformat(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _fnol_alternative_problems(claim: dict, texts: dict, inventory: list[dict]) -> list[str]:
+    from services.policy_exceptions import mentions_date, parse_dates
+    incident = _iso_date(claim.get("incident_date"))
+    readable = [(r, texts.get(r.get("document_id"))) for r in inventory
+                if r.get("document_type") != "FNOL_FORM" and r.get("ocr_status") == "Completed"
+                and isinstance(texts.get(r.get("document_id")), str) and texts[r.get("document_id")].strip()]
+    problems = []
+    if not any(r.get("document_type") == "REPAIR_ESTIMATE" for r, _ in readable):
+        problems.append("no_readable_repair_estimate")
+    if incident is None or not any(mentions_date(text, incident) for _, text in readable):
+        problems.append("loss_date_not_confirmed")
+    stated = {d for _, text in readable for sentence in re.split(r"(?<=[.;!?\n])\s+", text)
+              if _LOSS_SENTENCE.search(sentence) for d in parse_dates(sentence)}
+    if incident is not None and stated - {incident}:
+        problems.append("conflicting_loss_dates")
+    return problems
+
+
+def pending_document_flags(claim: dict, documents: list[dict]) -> tuple[str, ...]:
+    claim_id = claim.get("claim_id")
+    inventory = [d for d in claim.get("documents") or [] if d.get("claim_id", claim_id) == claim_id]
+    texts = {d.get("document_id"): d.get("content") for d in documents}
+    flags = []
+    for record in inventory:
+        if record.get("ocr_status") == "Completed":
+            continue
+        kind = record.get("document_type")
+        if kind in PROOF_OF_LOSS:
+            flags.append(f"pending_proof_of_loss_document:{PROOF_OF_LOSS[kind]}")
+        elif kind == "FNOL_FORM":
+            flags += [f"pending_fnol_insufficient:{p}" for p in _fnol_alternative_problems(claim, texts, inventory)]
+        elif kind in SUPPLEMENTARY or kind in HANDLED_ELSEWHERE:
+            continue
+        else:
+            flags.append(PENDING_UNKNOWN)
+    return tuple(dict.fromkeys(flags))
+
+
+def pending_blocks_approval(document_type) -> bool | None:
+    """For the card: does a pending document of this type block an approval by
+    itself? None when another rule decides (estimate, medical report, receipt)
+    or when it depends on the other evidence (FNOL)."""
+    if document_type in PROOF_OF_LOSS:
+        return True
+    if document_type in SUPPLEMENTARY:
+        return False
+    if document_type in HANDLED_ELSEWHERE or document_type == "FNOL_FORM":
+        return None
+    return True
+
+
 def evidence_flags(claim: dict, documents: list[dict]) -> tuple[str, ...]:
     """All deterministic evidence concerns for one claim (codes only)."""
-    return estimate_flags(claim, documents) + prior_claims_flags(claim)
+    return estimate_flags(claim, documents) + prior_claims_flags(claim) + pending_document_flags(claim, documents)

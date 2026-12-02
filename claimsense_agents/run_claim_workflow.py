@@ -21,7 +21,7 @@ from claimsense_agents.final_recommendation_agent import final_recommendation_ag
 from services.audit_logger import log_claim_decision
 from services.citation_diagnostics import classify_citations
 from services.business_rules import DENY, evaluate
-from services.evidence_checks import evidence_flags
+from services.evidence_checks import evidence_flags, pending_blocks_approval
 from services.model_config import model_config_summary
 from services.model_input import claim_for_model, policy_for_model, redact_holder_names
 from services.output_validator import build_context, scan_untrusted_inputs, validate_outputs
@@ -109,10 +109,10 @@ FULL, DATE_CHECK, EXCEPTION_CHECK = "full", "date_check", "exception_check"
 EXCEPTION_QUERY = "Policy period lapse renewal premium received before the loss exception"
 
 
-def _authoritative_block(rules) -> str:
+def _authoritative_block(rules, claim=None, policy=None) -> str:
     return (
         "Deterministic business-rule facts (authoritative):\n"
-        f"{json.dumps(model_facts(rules), indent=2)}\n"
+        f"{json.dumps(model_facts(rules, claim, policy), indent=2)}\n"
         f"{AUTHORITATIVE_FACTS_NOTE}\n{RULE_SOURCE_NOTE}"
     )
 
@@ -126,8 +126,13 @@ def _document_text(documents, claim, policy) -> str:
         if doc.get("document_type"):
             header += f"\nDOCUMENT TYPE: {doc['document_type']}"
         if doc.get("content") is None:
+            # Step 5.7B.4I: pending documents are tracked by the application
+            # (pending_documents, PA-DOC-1); a pending document is not by itself
+            # missing information.
             body = (f"OCR STATUS: {doc.get('ocr_status') or 'unknown'} - text unavailable. "
-                    "Do not guess its contents; report it as missing (CLS-DOC-009).")
+                    "The application tracks this document separately for the adjuster (CLS-DOC-009). "
+                    "Do not guess its contents. Do not list it as missing information only because its "
+                    "text is unavailable.")
         else:
             body = f"CONTENT:\n{doc['content']}"
         parts.append(f"{header}\n{body}")
@@ -228,7 +233,7 @@ def _run_agents(claim, policy, documents, rules, mode, calls: list) -> _Analysis
     # Filtered copies for AI models; `claim`/`policy` stay intact for business logic.
     model_claim = claim_for_model(claim)
     model_policy = policy_for_model(policy)
-    authoritative = _authoritative_block(rules)
+    authoritative = _authoritative_block(rules, claim, policy)
     exception_evidence = ""
     if mode == EXCEPTION_CHECK:
         exception_evidence = f"""
@@ -460,6 +465,9 @@ def pending_documents(inventory) -> list[dict]:
     SoW watch list W3). Metadata only - their text is never available."""
     return [{"document_id": doc.get("document_id"), "document_type": doc.get("document_type"),
              "ocr_status": doc.get("ocr_status"),
+             # Step 5.7B.4I (PA-DOC-1): True blocks an approval by itself, False does not,
+             # None when another rule or the other evidence decides.
+             "blocks_approval": pending_blocks_approval(doc.get("document_type")),
              "why": PENDING_ESTIMATE_WHY if doc.get("document_type") == "REPAIR_ESTIMATE" else PENDING_OTHER_WHY}
             for doc in inventory or [] if doc.get("ocr_status") != "Completed"]
 

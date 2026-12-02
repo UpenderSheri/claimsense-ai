@@ -291,3 +291,13 @@ def classify_renewal_evidence(claim: dict, policy: dict, documents: list[dict]) 
     if EVIDENCED in states and INVALID in states:
         reasons = ("receipts_conflict",) + reasons
     return RenewalEvidence(INCOMPLETE, reasons, ids)
+
+
+# Public date helpers (Step 5.7B.4I: reused by services/evidence_checks.py).
+def parse_dates(text: str) -> set[date]:
+    """Unambiguous dates in text: ISO and month-name forms (PA-REN-1 formats)."""
+    return _parse_dates(text or "")
+
+
+def mentions_date(text: str, day: date) -> bool:
+    return _mentions_date(text or "", day)

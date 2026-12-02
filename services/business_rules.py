@@ -223,6 +223,17 @@ def _in_period(claim: dict, policy: dict, renewal_premium_evidenced: bool) -> bo
     return renewal_premium_evidenced and incident > end
 
 
+def recorded_policy_period(claim: dict, policy: dict) -> bool | None:
+    """Step 5.7B.4I: is the incident within the RECORDED policy period (start and
+    end inclusive, CLS-PER-006)? The same calculation gate 2 uses, without any
+    renewal exception (a renewal never moves a loss into the recorded period).
+    None when a date is missing or invalid (gate 2 reports that)."""
+    try:
+        return _in_period(claim, policy, renewal_premium_evidenced=False)
+    except _InvalidInput:
+        return None
+
+
 def _compute_figures(claim: dict, policy: dict, category: str, renewal_premium_evidenced: bool = False) -> dict:
     """Deterministic figures (DEC-002), independent of the gate outcome.
 

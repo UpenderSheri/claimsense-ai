@@ -1484,3 +1484,100 @@ $4,900), SYN-COV-008 and SYN-COV-009 (PE-REN). Each claim was denied.
   - PA-REN-1 needs instructor confirmation.
 - **Regression tests:** `tests/test_renewal_evidence.py`; the Step 5.3C
   exception tests were updated to the new design.
+
+---
+
+## ADR-026 — Evidence Sufficiency: Pending-Document Policy, Reader Missing-Information Scope, Policy-Period Fact
+
+**Date:** December 2, 2026\
+**Status:** Accepted (Step 5.7B.4I), after the Step 5.7B.4H investigation.
+Labels, thresholds, fraud thresholds, renewal classification, retrieval,
+citation and financial validation, DA-1, the G-30 patterns and agents are
+unchanged.
+
+### Context
+
+Approval misses in the live evidence came from two causes.
+
+- **Pending documents.** W1-A03, SYN-DOC-007 and SYN-DOC-010 were blocked
+  by `documents_missing_information`. The workflow told the Document Reader
+  to "report it as missing" for **every** pending document, whatever its
+  type.
+  - The instructor's DEC-009 documentation gate lists only: estimate missing
+    or pending, hit-and-run without a police report, and a medical report on
+    a no-injury FNOL.
+  - W1-A03, an instructor approve case, has pending damage photos.
+  - **The counter-example:** W1-F01, an instructor flag_review case, is
+    rule-eligible with a pending police report and witness statement. It
+    relied partly on that same concern.
+- **In-period claims that looked expired.** SYN-COV-005 ("Expired" status,
+  in-period dates) and SYN-BND-024 (incident on the inclusive end date) got a
+  consistent `coverage_agent:COVERAGE_ISSUE`. The agents were told the
+  period calculation is authoritative, but were never given its result for
+  an in-period claim.
+
+### Decision
+
+1. **PA-DOC-1, a project assumption that needs instructor confirmation.**
+   It is not an explicit instructor requirement. Implemented in
+   `services/evidence_checks.pending_document_flags`.
+   - **Scope.** It applies only to documents that **exist** in the claim's
+     authorized inventory and are not OCR-Completed. An absent document
+     never raises a concern, so there is no new requirement that a claim
+     must have a police report or witness statement.
+   - **Pending police report or witness statement:** a blocking proof-of-loss
+     concern (`pending_proof_of_loss_document:<type>`).
+   - **Pending FNOL:** blocking (`pending_fnol_insufficient:<reason>`) unless
+     **PE-FNOL** is satisfied by readable, authorized documents of this claim:
+     - a readable repair estimate;
+     - at least one readable non-FNOL document that states the recorded date
+       of loss (checked deterministically in the text, not by trusting the
+       Reader's date);
+     - no readable document stating a different loss date.
+
+     The Reader must still verify the date (DA-1).
+   - **Pending damage photos or rental receipt:** not blocking by
+     themselves.
+   - **Repair estimate, medical report, premium receipt:** unchanged (gates
+     4 and 5, and ADR-025).
+   - **Unknown pending type:** a conservative blocking concern.
+   - **The card keeps every pending document** in `pending_documents`, now
+     with `blocks_approval` (true, false, or null when another rule
+     decides).
+2. **Document Reader.**
+   - The pending placeholder no longer says "report it as missing". It says
+     the application tracks the document separately, not to guess its
+     contents, and not to list it as missing only because its text is
+     unavailable.
+   - New instructions: list in `missing_information` only business-critical
+     **facts** (date of loss, how it happened, damage, estimate total,
+     injuries) that no readable document establishes, naming the fact
+     rather than the document.
+   - `documents_missing_information` **remains a blocking concern**.
+3. **Authoritative `policy_period` fact.** `model_facts` gives every agent
+   `incident_within_recorded_policy_period` and the dates, with
+   `end_date_inclusive: true` and a note:
+   - the recorded dates decide;
+   - administrative `policy_status` does not determine coverage for the
+     incident date;
+   - this is only the period check, not overall coverage eligibility;
+   - a renewal exception never moves a loss into the recorded period.
+
+   It comes from the existing gate-2 calculation
+   (`business_rules.recorded_policy_period`, which wraps `_in_period`
+   without any renewal), so no date logic is duplicated. DA-1 eligibility
+   and expected outcomes are still not shown. CLS-PER-006 stays a rule
+   source, never an AI citation.
+
+### Consequences
+
+- **Offline:** W1-A03, SYN-DOC-007 and SYN-DOC-010 have no deterministic
+  blocker; W1-F01 is blocked deterministically.
+- **Model-dependent:** whether the agents stop raising unnecessary concerns
+  is measured by the targeted live run.
+- **Limitations.**
+  - PA-DOC-1 and the PE-FNOL date check are text-based.
+  - A model may still list a pending document as missing, and that concern
+    stays blocking by design.
+- **Regression tests:** `tests/test_pending_documents.py`; the invariant test
+  now accounts for deterministic evidence concerns.

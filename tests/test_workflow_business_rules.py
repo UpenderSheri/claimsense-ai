@@ -355,7 +355,11 @@ def test_no_instructor_claim_is_approved_without_validated_analysis():
         clean, _, _, _ = run(claim, policy)
 
         assert failed["decision"] != br.APPROVE
-        assert (clean["decision"] == br.APPROVE) == rules.eligible_for_approval
+        # Step 5.7B.4I: a deterministic evidence concern (e.g. a pending police report,
+        # PA-DOC-1) also blocks an eligible claim; clean AI alone never overrides it.
+        from services.evidence_checks import evidence_flags
+        blocked = bool(evidence_flags(claim, documents_for(claim)))
+        assert (clean["decision"] == br.APPROVE) == (rules.eligible_for_approval and not blocked)
         if rules.decision == br.ROUTE_SPECIALIST:
             assert failed["decision"] == clean["decision"] == br.ROUTE_SPECIALIST
         if rules.decision == br.DENY:

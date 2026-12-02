@@ -75,7 +75,8 @@ def test_pending_documents_are_named_with_type_and_reason_but_no_text():
     assert [(p["document_id"], p["document_type"], p["ocr_status"]) for p in result["pending_documents"]] == [
         (d["document_id"], d["document_type"], d["ocr_status"]) for d in pending]
     for item in result["pending_documents"]:
-        assert set(item) == {"document_id", "document_type", "ocr_status", "why"}  # no text field
+        # no text field; blocks_approval (Step 5.7B.4I, PA-DOC-1) is a flag, not document content
+        assert set(item) == {"document_id", "document_type", "ocr_status", "why", "blocks_approval"}
         assert "CLS-DOC-009" in item["why"]
     reader_prompt = next(iter(prompts.values()))
     for d in pending:

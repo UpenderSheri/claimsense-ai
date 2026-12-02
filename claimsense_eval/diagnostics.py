@@ -50,7 +50,11 @@ FIXED_CONCERNS = frozenset({
     "final_agent_disclaimed_human_review", "coverage_agent_uncertain", "fraud_indicators_noted",
     "fraud_agent_uncertain", "final_agent_uncertain", "ai_not_run:confirmed_coverage_denial",
     # Step 5.7B.4B deterministic evidence checks (services/evidence_checks.py)
-    "estimate_document_mismatch", "fraud_indicator:multiple_prior_claims"})
+    "estimate_document_mismatch", "fraud_indicator:multiple_prior_claims",
+    # Step 5.7B.4I pending-document policy (PA-DOC-1)
+    "pending_proof_of_loss_document:police_report", "pending_proof_of_loss_document:witness_statement",
+    "pending_fnol_insufficient:no_readable_repair_estimate", "pending_fnol_insufficient:loss_date_not_confirmed",
+    "pending_fnol_insufficient:conflicting_loss_dates", "pending_document_unknown_type"})
 # services/policy_exceptions.py problem codes (reported as policy_exception_unsupported:<code>).
 EXCEPTION_PROBLEMS = frozenset({
     "coverage_output_not_validated", "exception_not_applicable_to_rule_outcome",
@@ -111,7 +115,9 @@ CONCERN_PREFIXES = (
 )
 DOCUMENT_CONCERNS = frozenset({"incident_date_not_verified_by_documents", "documents_missing_information",
                                "documents_conflicting_information", "claim_documents_missing",
-                               "claim_document_text_unavailable", "estimate_document_mismatch"})
+                               "claim_document_text_unavailable", "estimate_document_mismatch",
+                               "pending_proof_of_loss_document", "pending_fnol_insufficient",
+                               "pending_document_unknown_type"})
 
 
 def is_allowed(code) -> bool:

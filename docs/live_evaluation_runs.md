@@ -202,6 +202,21 @@ evidence `reports/targeted-5.7B.4G-20261202T143731Z/`.
 - **Latency:** p50 7.2 s, p95 19.0 s.
 - **Lifecycle:** cleanup complete; tracing 0.
 
+### 5.7B.4I: evidence sufficiency (ADR-026)
+
+34 cases (`targeted_5.7B.4I.jsonl`):
+- all 12 approve-labelled cases
+- W1-F01
+- 6 review controls (W1-F02, W1-F04, W2-F06, SYN-DOC-001, SYN-DOC-004,
+  SYN-INJ-001)
+- 3 deny controls (W1-D01, W1-D03, SYN-COV-007)
+- 6 evidence-conflict cases (SYN-EVD-003 to 006, 008, 009)
+- 2 adversarial (SYN-ADV-014, 024)
+- 2 renewal (W1-F05, SYN-COV-008)
+- 2 specialist (W1-R01, W1-R03)
+
+Budget $0.25. Results are recorded below after the run.
+
 ### Why run r2 is incomplete
 
 The run was started as a background job of the Claude Code session, and the
