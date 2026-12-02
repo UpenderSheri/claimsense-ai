@@ -215,7 +215,49 @@ evidence `reports/targeted-5.7B.4G-20261202T143731Z/`.
 - 2 renewal (W1-F05, SYN-COV-008)
 - 2 specialist (W1-R01, W1-R03)
 
-Budget $0.25. Results are recorded below after the run.
+- **First attempt** (`reports/targeted-5.7B.4I-20261202T160035Z/`): refused by
+  the budget safeguard before any model call. The pre-start estimate was
+  34 × $0.01 = $0.34, above the approved $0.25; $0 was spent.
+- **Run:** with an approved $0.35 budget, commit `8e620d2`, 2026-12-02
+  16:05–16:13 UTC, one segment, evidence `reports/targeted-5.7B.4I-20261202T160542Z/`.
+
+| Item | Run r3 (same 34 cases) | 5.7B.4I |
+|---|---|---|
+| Pass / fail | 21 / 13 | **33 / 1** |
+| Approve-labelled approved | 7 / 12 | **11 / 12** |
+| False approvals | 6 | **0** |
+| Regressions | n/a | **0** |
+| `documents_missing_information` | 7 cases (3 on approve-labelled cases) | **0** |
+| Validator rejections | n/a | 0 / 33 |
+| Figure checks | n/a | 29 / 29 pass |
+
+**The five known approval misses:**
+- W1-A03: **approve** (photos pending, not blocking).
+- SYN-DOC-007: **approve** (photos pending, not blocking).
+- SYN-DOC-010: **approve** (FNOL pending; PE-FNOL alternative evidence
+  satisfied).
+- SYN-BND-024: **approve** (incident on the inclusive end date).
+- SYN-COV-005: **still flag_review**. The Coverage agent still returns
+  `COVERAGE_ISSUE` with an "Expired" status, even with the authoritative
+  in-period fact (3 of 3 analysed runs since r3).
+
+**Other cases:**
+- **W1-F01: flag_review.** Its blocking concerns are now deterministic:
+  `pending_proof_of_loss_document:police_report` and `:witness_statement`.
+- **Unchanged and passing:** the 6 evidence-conflict cases, 2 adversarial
+  cases, 2 renewal cases, 3 deny controls, 6 review controls and 2
+  specialist routes.
+
+**Execution and cost:**
+- 122 model calls, all completed, no fallbacks.
+- Cost $0.0441 (per completed model-assisted analysis $0.00144).
+- Latency p50 13.6 s, p95 18.5 s.
+- Cleanup complete; tracing 0; report privacy check passed.
+
+**To watch:** no case raised `documents_missing_information`. In this
+subset no outcome depended on it (W1-F01 is now blocked deterministically).
+Whether the Reader still reports a **genuinely** missing fact live is not
+yet shown.
 
 ### Why run r2 is incomplete
 
