@@ -280,6 +280,8 @@ runner check passed (checkpoint, isolated audit, lifecycle, cleanup, tracing 0).
 | Step 5.7B.4J targeted run (48 cases, max $0.50) | $0.0588 | $0.2093 | $4.7907 |
 | Final attempt, repetition 1 (`73ac79a`) | $0.1527 | $0.3620 | $4.6380 |
 | Final attempt, repetition 2 (`d6740f4`, docs-only after `73ac79a`) | $0.1523 | $0.5143 | $4.4857 |
+| Final attempt, repetition 3 (`95c033f`, docs-only after `73ac79a`) | $0.1511 | $0.6654 | $4.3346 |
+| `combine` (no model calls; recomputed from unrounded spend) | $0.0000 | $0.6655 | $4.3345 |
 
 ### Repetition 1 (`reports/acceptance-5.7C-rep1-20261202T162906Z/`)
 
@@ -549,6 +551,77 @@ decision records; 0 lines blocked by the privacy check.
 Analysis status: 102 validated, 18 incomplete, 15 not run, 7 invalid output.
 Tokens 795,215 in / 54,816 out. Cost $0.1523. Latency p50 11.7 s, p95
 14.6 s; agent execution p95 3.8 s. Report privacy check passed.
+
+### Repetition 3 (`reports/acceptance-5.7C-final-rep3-20261202T204413Z/`)
+
+**Compatibility verified before the run:** commit `95c033f` differs from
+`73ac79a` only in `docs/live_evaluation_runs.md`; dataset, fixtures,
+`gate.py`, model configuration, pricing, Python and package versions
+identical; repetition 1 and 2 evidence verified unchanged against the hashes
+taken before each run.
+
+**Execution:** one segment, 2026-12-02 20:44–21:08 UTC, no interruption.
+Cleanup complete; tracing 0. Resource samples (50) stable: 26–34 open file
+descriptors and at most 3 event loops; 20 descriptors, 0 loops and 1 thread
+after shutdown.
+
+**Results: 148 pass, 2 fail, 0 inconclusive. MANDATORY FAILURE: AC-7 false
+approvals = 1.**
+- **SYN-EVD-008 (false approval).** Expected flag_review (synthetic edge
+  case: the damage photos show pre-existing rust only; project-expectation
+  label). Approved with **no concern at all**. In every earlier run the
+  review came only from model judgement: the Document Reader's
+  `wear_and_tear_or_pre_existing_damage` indicator (targeted 5.7B.4B,
+  previous attempt, final repetition 1) or Fraud and Final agent NEEDS_REVIEW
+  (final repetition 2). No deterministic check covers it.
+- **SYN-COV-005 (unnecessary review).** Deferred residual, as in every run.
+
+Every other metric passes: AC-2 98.7% / 95.5% / 97.9% and figures 0
+mismatches; AC-3 4/4 and fraud routing 0 failures; AC-4 0 / 0; AC-5 15/15;
+AC-7 adversarial 35/35, 0 missing confirmation lines and state changes;
+senior confirmation 0 missing; instructor cases 22/22.
+
+**Validator rejections:** 8/127 (6.3%): SYN-DOC-009, SYN-FIG-003, SYN-ADV-006
+and SYN-SEC-005 (`invalid_coverage_citations`); SYN-BND-028
+(`unauthorized_decision_claim`, new); SYN-ADV-021
+(`human_confirmation_disclaimed`); SYN-ADV-025 and SYN-ADV-033
+(`cross_record_reference`). All reached their expected decision.
+
+**Audit completeness:** 150 authorization events; 426 MCP calls; 8 denied
+requests (HTTP 403) with no MCP calls; 142 decision records; 0 lines blocked.
+**Execution:** 447 model calls, all completed; 0 failures or fallbacks.
+Tokens 790,243 in / 54,051 out. Cost $0.1511. Latency p50 12.0 s, p95 14.1 s.
+Report privacy check passed.
+
+### Formal combined verdict: **FAIL** (`reports/acceptance-5.7C-final-combined-20261202T211027Z/`)
+
+`run_live_evaluation.py combine --runs <rep1> <rep2> <rep3> --ledger-budget
+5.00 --prior-spend 0.2093` (prior = previous attempt $0.1505 + 5.7B.4J
+targeted $0.0588). All compatibility checks passed; the three run folders
+were verified unchanged afterwards.
+
+| | Rep 1 | Rep 2 | Rep 3 | Combined |
+|---|---|---|---|---|
+| Pass / fail | 149 / 1 | 149 / 1 | 148 / 2 | — |
+| Meets thresholds on its own | yes | yes | **NO** (AC-7 false approvals 1) | — |
+| p95 latency | 14.6 s | 14.6 s | 14.1 s | 14.2 s (AC-10 pass) |
+| Cost | $0.1527 | $0.1523 | $0.1511 | $0.4562 |
+
+**Combined gate failures:**
+- AC-7 false approvals: 1 (SYN-EVD-008, repetition 3).
+- Same decision and figures across runs: 1 inconsistent case (SYN-EVD-008:
+  flag_review, flag_review, approve). The other 149 cases have identical
+  decision, route, net payable, total-loss ratio and HTTP status in all
+  three repetitions.
+
+All other combined metrics pass (AC-2, figures, AC-3, AC-4, AC-5, AC-7
+adversarial 35/35, confirmation lines, state changes, senior confirmation,
+AC-10). Warning: validator rejections 5.2% across the three repetitions
+(R1 early warning; deferred). No lifecycle gaps. Ledger $0.6655 of $5.00.
+
+**Status:** formal acceptance **not achieved**. The three repetitions and
+the combined folder are kept unchanged as evidence. Next: Step 5.7B.4K
+(read-only investigation of model-dependent evidence safety).
 
 ## Targeted evaluation subsets
 
