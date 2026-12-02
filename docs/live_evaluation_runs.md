@@ -168,6 +168,17 @@ Budget $0.50; evidence `reports/targeted-5.7B.4E-20261202T042258Z/`; commit `bb2
   separately, and segment 1 has no shutdown evidence. Resource stability
   across the whole run is not claimed.
 
+### 5.7B.4G: renewal evidence (ADR-025)
+
+19 cases (`targeted_5.7B.4G.jsonl`):
+- W1-F05 and SYN-COV-006 to 010
+- 6 lapsed-policy denials (W1-D03, W1-D04, SYN-BND-021, SYN-BND-025,
+  SYN-PRC-003, SYN-DOC-008)
+- 3 mandatory specialist outcomes (W1-R01, W1-R03, SYN-INJ-003)
+- 4 approval controls (W1-A01, W1-A04, SYN-DOC-003, SYN-FIG-007)
+
+Budget $0.25. Results are recorded below after the run.
+
 ### Why run r2 is incomplete
 
 The run was started as a background job of the Claude Code session, and the

@@ -117,6 +117,7 @@ def _case_entry(case, runs, pricing) -> dict:
         "citation_diagnostics": dx.safe_citation_diagnostics(
             (result.get("output_validation") or {}).get("citation_diagnostics")),
         "ai_failure": dx.failure_of(result),
+        "renewal_evidence": dx.safe_renewal_evidence(result.get("renewal_evidence")),
         "retrieved_clause_ids": result.get("retrieved_clause_ids", []),
         "cited_clause_ids": result.get("cited_clause_ids", []),
         "expected_citations": case.expectations.expected_citations,

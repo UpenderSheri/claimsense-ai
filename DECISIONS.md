@@ -1383,3 +1383,104 @@ In run r3, 50 of 52 rejected analyses were citation rejections: 36
   adjuster" is flagged.
 - **Regression tests:** `tests/test_citation_quality.py`; the old
   Final-citation tests now test the Final text rule.
+
+---
+
+## ADR-025 — Deterministic Renewal-Evidence Classification (CLS-PER-006)
+
+**Date:** December 2, 2026\
+**Status:** Accepted (Step 5.7B.4G), after the Step 5.7B.4F investigation.
+Financial formulas, labels, thresholds, retrieval, validators and agents are
+unchanged.
+
+### Context
+
+Run r3 failed all three renewal cases: W1-F05 (instructor label: flag_review,
+$4,900), SYN-COV-008 and SYN-COV-009 (PE-REN). Each claim was denied.
+
+- **A single point of failure.** A policy-period denial could only be lifted
+  if the Coverage agent *reported* the CLS-PER-006 exception and
+  `assess_exception` supported it.
+- **W1-F05.** The agent did not report valid evidence (2 of 2 runs).
+  Hypothesis: the receipt's "not yet processed" wording.
+- **SYN-COV-008.** A pending receipt was never considered.
+- **SYN-COV-009.** The agent's correct `NEEDS_REVIEW` was ignored by the
+  denial path.
+- **Why agent uncertainty can't be the trigger.** It would also have turned
+  SYN-COV-007 (receipt after the loss, label deny) into a review.
+
+### Decision
+
+1. **`services/policy_exceptions.classify_renewal_evidence`** gives four
+   states: EVIDENCED, INCOMPLETE, INVALID and NONE, under the reading rules
+   of **project assumption PA-REN-1**:
+   - **Ownership.** The receipt is in the claim's authorized inventory
+     (trusted MCP metadata) **and** its text names the claim's policy id.
+     Another policy only is INVALID; no policy, or this one and another, is
+     INCOMPLETE. The absence of another policy id is never proof of
+     ownership.
+   - **Renewal wording.** It is required; without it the evidence is
+     INCOMPLETE.
+   - **Received dates.** A date counts only in a sentence saying the premium
+     was received or paid, and not about a due, scheduled, created, issued
+     or pending date. Formats: ISO and month-name dates. Numeric slash dates
+     are ambiguous and are ignored.
+   - **Failed payments.** A failed, declined, returned, reversed or
+     unsuccessful payment makes the evidence INCOMPLETE.
+   - **Exactly one received date is required.** None or several is
+     INCOMPLETE. On or after the loss is INVALID. Before the policy start is
+     INCOMPLETE. Before the loss is EVIDENCED.
+   - **Several receipts.** All EVIDENCED gives EVIDENCED; all INVALID gives
+     INVALID; anything else is INCOMPLETE (conflicting receipts).
+2. **When it applies.** Only to a policy-period denial
+   (`outside_policy_period`), and only **after** the existing check that the
+   documents verify the incident date. An unverified date is a review and can
+   never establish the renewal.
+3. **Outcomes** (`recommendation_policy.combine`, `_renewal_outcome`). An
+   approval is never possible.
+   - **EVIDENCED:** the existing deterministic recalculation
+     `evaluate(..., renewal_premium_evidenced=True)`. This gives flag_review,
+     a mandatory route, or a remaining denial (e.g. Liability Only). The
+     payable figure is computed by the existing formula and is explicitly
+     **conditional on the adjuster confirming the renewal**, in both the
+     basis text and `renewal_evidence.payable_conditional_on_adjuster_confirmation`.
+   - **INCOMPLETE:** flag_review with no payable figure, unless the claim
+     would be denied regardless of the renewal (e.g. Liability Only), in
+     which case the denial stands.
+   - **INVALID / NONE:** the denial stands.
+4. **The Coverage Check agent keeps its role.** The SoW assigns receipt
+   interpretation to the Coverage Check agent, and the agent still reads the
+   receipt and may report the exception, validated by `assess_exception` as
+   before. This ADR is an implementation refinement: the evidence **state**
+   is decided deterministically, so a policy-period outcome no longer
+   depends on the model alone. The agent's report is corroboration:
+   - `policy_exception_agent_disagrees:not_reported_by_agent` records
+     EVIDENCED evidence the agent did not report;
+   - `policy_exception_agent_disagrees:reported_by_agent` records an agent
+     report on evidence that is not EVIDENCED;
+   - its validation problems remain `policy_exception_unsupported:*`.
+
+   No model text is stored.
+5. **Card and diagnostics.**
+   - `renewal_evidence` carries the state, the reason codes, the document ids,
+     `applied`, and `payable_conditional_on_adjuster_confirmation`.
+   - Concern codes take the form `renewal_evidence:<state>:<reason>`.
+   - All are allowlisted through checkpoints and reports.
+6. **Precedence is preserved.** DEC-009 gate order, SIU routing (gate 1
+   before gate 2), the Liability Only exclusion, total-loss routing, human
+   confirmation and the financial formulas are all unchanged.
+
+### Consequences
+
+- **Fixed offline.** W1-F05 and SYN-COV-010 are EVIDENCED; SYN-COV-008 and
+  009 are INCOMPLETE; SYN-COV-007 is INVALID; the 11 other lapsed-policy
+  claims are NONE. All 16 match their labels.
+- **Engine label.** The engine on a renewal outcome is `rules` (the
+  deterministic evidence decides).
+- **Limitations.**
+  - The reading rules are keyword- and format-based. Unusual receipt wording
+    or date formats fall to INCOMPLETE (review), which is the safe direction
+    but may cause manual reviews.
+  - PA-REN-1 needs instructor confirmation.
+- **Regression tests:** `tests/test_renewal_evidence.py`; the Step 5.3C
+  exception tests were updated to the new design.

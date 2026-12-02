@@ -99,6 +99,8 @@ CONCERN_PREFIXES = (
     ("ai_analysis_failed", "ai_failure"),
     ("ai_not_run", "not_run"),
     ("policy_exception_unsupported", "policy_exception"),
+    ("renewal_evidence", "policy_exception"),
+    ("policy_exception_agent_disagrees", "policy_exception"),
     ("coverage_agent", "coverage_agent"),
     ("fraud_agent", "fraud_agent"),
     ("fraud_indicators_noted", "fraud_agent"),
@@ -128,6 +130,12 @@ def is_allowed(code) -> bool:
         return bool(INJECTION_FIELD.match(tail))
     if head == "policy_exception_unsupported":
         return tail in EXCEPTION_PROBLEMS
+    if head == "renewal_evidence":                   # Step 5.7B.4G: "<state>:<reason>"
+        from services.policy_exceptions import RENEWAL_REASONS, RENEWAL_STATES
+        state, _, reason = tail.partition(":")
+        return state in RENEWAL_STATES and reason in RENEWAL_REASONS
+    if head == "policy_exception_agent_disagrees":
+        return tail in ("not_reported_by_agent", "reported_by_agent")
     if head in VIOLATION_CODES:                      # validator label "code:agent"
         return tail in VALIDATED_AGENTS
     return False
@@ -228,3 +236,16 @@ def safe_citation_diagnostics(value) -> dict | None:
         entry["cited_count"] = d.get("cited_count") if isinstance(d.get("cited_count"), int) else 0
         kept[agent] = entry
     return kept
+
+
+def safe_renewal_evidence(value) -> dict | None:
+    """Step 5.7B.4G: the card's renewal_evidence with controlled values only."""
+    from services.policy_exceptions import RENEWAL_REASONS, RENEWAL_STATES
+    if not isinstance(value, dict) or value.get("state") not in RENEWAL_STATES:
+        return None
+    doc = re.compile(r"^DOC-\d{5}$")
+    return {"state": value["state"],
+            "reasons": [r for r in value.get("reasons") or [] if r in RENEWAL_REASONS],
+            "document_ids": [d for d in value.get("document_ids") or [] if isinstance(d, str) and doc.match(d)],
+            "applied": value.get("applied") is True,
+            "payable_conditional_on_adjuster_confirmation": value.get("payable_conditional_on_adjuster_confirmation") is True}

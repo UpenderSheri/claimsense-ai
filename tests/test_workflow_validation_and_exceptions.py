@@ -42,7 +42,8 @@ OTHER_CLAIM_DOC = "DOC-00007"  # belongs to CLM-2024-1873
 
 # --- SYNTHETIC renewal-exception fixture ----------------------------------------
 
-def renewal_case(*, received_offset=-5, receipt_status="Completed", printed_date=None, **claim_changes):
+def renewal_case(*, received_offset=-5, receipt_status="Completed", printed_date=None, names_policy=True,
+                 **claim_changes):
     """An eligible claim whose loss is 15 days after policy expiry, with a
     renewal-premium receipt received `received_offset` days from expiry."""
     claim, policy = record(ELIGIBLE_ID)
@@ -59,7 +60,8 @@ def renewal_case(*, received_offset=-5, receipt_status="Completed", printed_date
     documents = [{"document_id": "DOC-00001", "document_type": "FNOL_FORM", "ocr_status": "Completed",
                   "content": f"Loss occurred on {incident.isoformat()}."},
                  {"document_id": RECEIPT_ID, "document_type": "PREMIUM_RECEIPT", "ocr_status": receipt_status,
-                  "content": (f"Renewal premium received {printed}. Amount paid $612.00."
+                  "content": ((f"Renewal premium for policy {policy['policy_id']} received {printed}. "
+                               if names_policy else f"Renewal premium received {printed}. ") + "Amount paid $612.00."
                               if receipt_status == "Completed" else None)}]
     return claim, policy, documents, received.isoformat()
 
@@ -87,8 +89,11 @@ def test_supported_renewal_exception_moves_denial_to_review_never_approval():
     assert search.call_count == 3     # includes the exception query
     assert RECEIPT_ID in prompts[coverage_agent.name]  # the agent examined the evidence
     assert result["decision"] == br.FLAG_REVIEW
-    assert result["engine"] == "model_assisted"
-    assert result["policy_exception"]["supported"] is True
+    assert result["engine"] == "rules"         # Step 5.7B.4G: the deterministic evidence state decides
+    assert result["renewal_evidence"]["state"] == "evidenced" and result["renewal_evidence"]["applied"] is True
+    assert result["renewal_evidence"]["payable_conditional_on_adjuster_confirmation"] is True
+    assert not any(c.startswith("policy_exception_agent_disagrees") for c in result["additional_concerns"])
+    assert result["policy_exception"]["supported"] is True     # the agent corroborates
     assert result["policy_exception"]["problems"] == []
     assert result["business_rules"]["rule_decision"] == br.DENY
     assert result["business_rules_with_exception"]["eligible_for_approval"] is False
@@ -117,16 +122,29 @@ def outputs_for(case, claim, received):
     ("invalid-date", "premium_received_date_invalid"),
     ("clause-not-retrieved", "clause_not_retrieved"),
 ])
-def test_unsupported_exception_keeps_the_denial(case, problem):
+def test_an_unsupported_agent_report_is_recorded_but_the_document_evidence_decides(case, problem):
+    """Step 5.7B.4G (ADR-025): the agent's malformed exception report is still
+    rejected and recorded, but a valid receipt in the authorized inventory is
+    classified deterministically, so the claim goes to review, never approval."""
     claim, policy, documents, received = renewal_case()
     clauses = CLAUSES[:1] if case == "clause-not-retrieved" else CLAUSES
     result, _, _, _ = run(claim, policy, documents=documents, clauses=clauses,
                           outputs=outputs_for(case, claim, received))
 
-    assert result["decision"] == br.DENY
     assert result["policy_exception"]["supported"] is False
     assert problem in result["policy_exception"]["problems"]
     assert f"policy_exception_unsupported:{problem}" in result["additional_concerns"]
+    assert result["renewal_evidence"]["state"] == "evidenced" and result["decision"] == br.FLAG_REVIEW
+    # The agent did report the exception (its report is invalid, recorded above): no disagreement on existence.
+    assert not any(c.startswith("policy_exception_agent_disagrees") for c in result["additional_concerns"])
+
+
+def test_a_receipt_received_after_the_loss_keeps_the_denial_even_if_the_agent_claims_otherwise():
+    claim, policy, documents, _ = renewal_case(received_offset=20)          # 5 days after the loss
+    result, _, _, _ = run(claim, policy, documents=documents, clauses=CLAUSES,
+                          outputs=exception_outputs(claim, received="2024-01-01"))
+    assert result["renewal_evidence"]["state"] == "invalid" and result["decision"] == br.DENY
+    assert result["business_rules_with_exception"] is None
 
 
 def test_cross_claim_exception_document_also_fails_output_validation():
@@ -137,14 +155,17 @@ def test_cross_claim_exception_document_also_fails_output_validation():
     assert "coverage_output_not_validated" in result["policy_exception"]["problems"]
 
 
-def test_pending_receipt_cannot_support_an_exception_and_coverage_agent_is_not_run():
+def test_pending_receipt_is_incomplete_evidence_review_without_a_figure():
+    """Step 5.7B.4G (PE-REN): a receipt that cannot be read yet is incomplete
+    evidence: review, no payable figure, and the Coverage agent is not run."""
     claim, policy, documents, _ = renewal_case(receipt_status="Pending")
     result, called, _, search = run(claim, policy, documents=documents, clauses=CLAUSES)
 
     assert called == AGENT_ORDER[:1]
     search.assert_not_called()
-    assert result["decision"] == br.DENY
-    assert result["policy_exception"] is None
+    assert result["decision"] == br.FLAG_REVIEW
+    assert result["renewal_evidence"]["state"] == "incomplete"
+    assert result["policy_exception"] is None and result["business_rules_with_exception"] is None
 
 
 def test_unverified_incident_date_goes_to_review_before_any_exception_check():

@@ -223,15 +223,62 @@ def assess_ai(*, system_incident_date, extracted=None, retrieved_ids=(), coverag
     return AIAssessment(VALIDATED, date_verified, all_concerns)
 
 
+def renewal_concerns(renewal, exception) -> tuple[str, ...]:
+    """Controlled codes: the evidence state and reasons, and any disagreement with
+    the Coverage agent's own exception report (never its text)."""
+    codes = tuple(f"renewal_evidence:{renewal.state}:{reason}" for reason in renewal.reasons)
+    agent_claimed = exception is not None      # the agent REPORTED it (its validation problems are recorded separately)
+    if renewal.state == "evidenced" and not agent_claimed:
+        codes += ("policy_exception_agent_disagrees:not_reported_by_agent",)
+    elif renewal.state != "evidenced" and agent_claimed:
+        codes += ("policy_exception_agent_disagrees:reported_by_agent",)
+    return codes
+
+
+def _renewal_outcome(rule_result, renewal, renewal_rules, exception, exception_rules, concerns):
+    """A policy-period denial with a verified incident date (Step 5.7B.4G).
+    Never an approval: an evidenced renewal still needs adjuster confirmation."""
+    concerns = concerns + renewal_concerns(renewal, exception)
+    if renewal.state == "evidenced" and renewal_rules is not None:
+        basis = (f"CLS-PER-006 renewal-premium evidence in {', '.join(renewal.document_ids)}; "
+                 f"{RENEWAL_CONDITION}")
+        if renewal_rules.decision == br.ROUTE_SPECIALIST:
+            return CombinedDecision(br.ROUTE_SPECIALIST, renewal_rules.specialist_route, ENGINE_RULES, concerns,
+                                    f"{basis}; mandatory {renewal_rules.gate_fired} route (DEC-009)")
+        if renewal_rules.decision == br.DENY:
+            return CombinedDecision(br.DENY, None, ENGINE_RULES, concerns,
+                                    f"{basis}; coverage still denied ({renewal_rules.reasons[0].code})")
+        return CombinedDecision(br.FLAG_REVIEW, None, ENGINE_RULES, concerns, basis)
+    if renewal.state == "incomplete":
+        if renewal_rules is not None and renewal_rules.decision == br.DENY:
+            return CombinedDecision(br.DENY, None, ENGINE_RULES, concerns,
+                                    f"coverage denied regardless of renewal ({renewal_rules.reasons[0].code})")
+        return CombinedDecision(br.FLAG_REVIEW, None, ENGINE_RULES, concerns,
+                                "CLS-PER-006 renewal-premium evidence is present but incomplete: the adjuster must "
+                                "verify the receipt; no payable figure until it is verified")
+    return CombinedDecision(br.DENY, None, ENGINE_RULES, concerns,
+                            "coverage denial (DEC-009 gate 2); no valid CLS-PER-006 renewal-premium evidence")
+
+
 def is_date_dependent_denial(rule_result: br.RuleResult) -> bool:
     return any(reason.code == "outside_policy_period" for reason in rule_result.reasons)
 
 
+RENEWAL_CONDITION = ("any payable figure is conditional on the adjuster confirming that the renewal premium "
+                     "was received before the loss")
+
+
 def combine(rule_result: br.RuleResult, ai: AIAssessment, exception=None,
-            exception_rules: br.RuleResult | None = None) -> CombinedDecision:
+            exception_rules: br.RuleResult | None = None, renewal=None,
+            renewal_rules: br.RuleResult | None = None) -> CombinedDecision:
     """exception: policy_exceptions.ExceptionAssessment (or None).
     exception_rules: the rules re-evaluated with the exception's evidence, set
-    only when the exception is supported."""
+    only when the exception is supported.
+    renewal (Step 5.7B.4G, ADR-025): policy_exceptions.RenewalEvidence for a
+    policy-period denial. When given it is AUTHORITATIVE for the CLS-PER-006
+    exception; the agent's exception report is corroboration only.
+    renewal_rules: the rules re-evaluated as if the renewal were evidenced, used
+    to tell whether resolving incomplete evidence could change the outcome."""
     engine = ENGINE_MODEL_ASSISTED if ai.status == VALIDATED else ENGINE_RULES
     concerns = ai.concerns
     if exception is not None and not exception.supported:
@@ -247,6 +294,8 @@ def combine(rule_result: br.RuleResult, ai: AIAssessment, exception=None,
         if is_date_dependent_denial(rule_result) and ai.date_verified is not True:
             return CombinedDecision(br.FLAG_REVIEW, None, ENGINE_RULES, concerns,
                                     "policy-period denial needs the incident date verified against documents")
+        if renewal is not None and is_date_dependent_denial(rule_result):
+            return _renewal_outcome(rule_result, renewal, renewal_rules, exception, exception_rules, concerns)
         if exception is not None and exception.supported and exception_rules is not None:
             # A documented, evidenced exception lets the remaining gates run
             # (DEC-009 order). It never upgrades a denial to approval.

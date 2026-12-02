@@ -25,7 +25,7 @@ from services.evidence_checks import evidence_flags
 from services.model_config import model_config_summary
 from services.model_input import claim_for_model, policy_for_model, redact_holder_names
 from services.output_validator import build_context, scan_untrusted_inputs, validate_outputs
-from services.policy_exceptions import assess_exception, required_document_available
+from services.policy_exceptions import assess_exception, classify_renewal_evidence, required_document_available
 from services.recommendation_policy import (
     VALIDATED,
     assess_ai,
@@ -433,11 +433,20 @@ def run_claim_workflow(claim_id):
             ai = assess_ai(system_incident_date=system_date, failure=type(error).__name__,
                            input_flags=input_flags)
 
+    # 4b. Step 5.7B.4G (ADR-025, PA-REN-1): deterministic CLS-PER-006 renewal evidence
+    #     for a policy-period denial; the Coverage agent's report is corroboration.
+    renewal = renewal_rules = None
+    if is_date_dependent_denial(rules):
+        renewal = classify_renewal_evidence(claim, policy, documents)
+        if renewal.state in ("evidenced", "incomplete"):
+            renewal_rules = evaluate(claim, policy, renewal_premium_evidenced=True)
+
     # 5. Deterministic combination.
-    combined = combine(rules, ai, exception, exception_rules)
+    combined = combine(rules, ai, exception, exception_rules, renewal, renewal_rules)
     print("Recommendation:", combined.decision, combined.specialist_route or "")
     return _build_result(claim_id, rules, ai, combined, analysis, violations, exception, exception_rules,
-                         pending_documents(claim.get("documents")), mcp_data.get("contract_version"))
+                         pending_documents(claim.get("documents")), mcp_data.get("contract_version"),
+                         renewal=renewal, renewal_rules=renewal_rules)
 
 
 PENDING_ESTIMATE_WHY = ("Repair estimate pending OCR: it cannot support payment authorization and "
@@ -456,18 +465,29 @@ def pending_documents(inventory) -> list[dict]:
 
 
 def _build_result(claim_id, rules, ai, combined, analysis, violations, exception, exception_rules, pending,
-                  contract_version=None):
+                  contract_version=None, renewal=None, renewal_rules=None):
     outputs = analysis.outputs
     coverage, fraud, final = outputs["coverage"], outputs["fraud"], outputs["final"]
     validated = ai.status == VALIDATED
     exception_supported = exception is not None and exception.supported
+    renewal_applied = False
+    if renewal is not None:
+        # Step 5.7B.4G: the deterministic evidence state decides (ADR-025). Figures
+        # under the exception only for EVIDENCED renewal evidence on a verified date.
+        renewal_applied = (renewal.state == "evidenced" and renewal_rules is not None
+                           and ai.date_verified is True)
+        exception_supported, exception_rules = renewal_applied, (renewal_rules if renewal_applied else None)
     effective = exception_rules if exception_supported else rules
+    retrieved_set = {m["clause_id"] for m in analysis.matches}
+    coverage_citations_valid = (coverage is not None and bool(coverage.cited_clause_ids)
+                                and set(coverage.cited_clause_ids) <= retrieved_set
+                                and not any(v.agent == "coverage" for v in violations))
 
     # AI citations (validated against this run's retrieval) are kept apart from
     # the rule-source clauses the deterministic engine cites.
     # Step 5.7B.4E (ADR-024): the Coverage Agent's VALIDATED citations (non-empty,
     # within this run's retrieval, checked by assess_ai); the Final Agent no longer cites.
-    if validated or exception_supported:
+    if validated or (exception_supported and coverage_citations_valid):
         ai_citations = list(coverage.cited_clause_ids)
     else:
         ai_citations = []
@@ -507,6 +527,11 @@ def _build_result(claim_id, rules, ai, combined, analysis, violations, exception
         "policy_exception": exception.summary() if exception is not None else None,
         "business_rules": rules_summary(rules),
         "business_rules_with_exception": rules_summary(exception_rules) if exception_supported else None,
+        # Step 5.7B.4G: the CLS-PER-006 renewal evidence state (codes and document ids only);
+        # a payable figure under the exception is conditional on adjuster confirmation.
+        "renewal_evidence": None if renewal is None else {
+            **renewal.summary(), "applied": renewal_applied,
+            "payable_conditional_on_adjuster_confirmation": renewal_applied},
         "next_step": effective.next_step,
         "pending_documents": pending,
         "requires_senior_confirmation": bool(senior_confirmation_reasons(effective, combined.decision)),
