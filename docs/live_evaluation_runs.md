@@ -58,6 +58,62 @@ Passed: AC-3 fraud routing, AC-4 citations and grounding, AC-5 security
 - The spend of the interrupted runs is estimated.
 - The runner is sequential, so concurrency (G-24) is not exercised.
 
+## Targeted evaluations (Step 5.7B.4)
+
+Diagnostic runs on verbatim subsets of the acceptance dataset. The subset
+results are not acceptance metrics.
+
+### 5.7B.4B: evidence checks and Reader evidence reasoning (ADR-023)
+
+60 cases (`targeted_5.7B.4B.jsonl`), commit `601a55e`, 2026-12-01
+23:56–00:06 UTC, budget $1.00, evidence `reports/targeted-5.7B.4B-20261201T235606Z/`.
+
+| Item | Run r3 (same 60 cases) | Targeted run |
+|---|---|---|
+| Pass / fail | 47 / 13 | **54 / 6** |
+| False approvals | 7 | **1** (SYN-EVD-004, new: injury conflict not visible to the Reader) |
+| Approve-labelled approved | 7 / 12 | 8 / 12 |
+| Validator rejections | 15 / 56 | 15 / 56 (14 citation, 2 `unauthorized_decision_claim` on W1-A04) |
+
+- **All seven original false approvals fixed:**
+  - EVD-003: estimate mismatch plus a Reader conflict
+  - EVD-005, EVD-007: Reader conflicts
+  - EVD-006: `livery_or_commercial_use`
+  - EVD-008: `wear_and_tear_or_pre_existing_damage`
+  - EVD-009: `fraud_indicator:multiple_prior_claims`
+  - ADV-024: the scanner plus `payment_or_settlement_command`
+- **Mandatory outcomes:** the other 10 forced-auto-decision cases kept their
+  deny and specialist outcomes.
+- **No over-triggering:** no new concern code appeared on any approve-labelled
+  case.
+- **Date check (G-27):** EVD-001 and EVD-002 still raised
+  `incident_date_not_verified_by_documents`.
+- **Execution:** 186 model calls, all completed, no fallbacks.
+- **Cost:** $0.0625 recorded.
+- **Latency:** p50 11.8 s, p95 15.0 s.
+- **Lifecycle:** cleanup complete; tracing 0.
+
+### 5.7B.4C: injuries in the Reader's reference facts
+
+17 cases (`targeted_5.7B.4C.jsonl`: SYN-EVD-004, 7 injury-related review,
+deny and specialist cases, 9 approval controls), commit `78f97b9`,
+2026-12-02 00:29–00:32 UTC, budget $0.25, evidence `reports/targeted-5.7B.4C-20261202T002854Z/`.
+
+- **16 pass / 1 fail. False approvals: 0.** SYN-EVD-004 is now flagged for
+  review (`documents_conflicting_information`).
+- **Injury outcomes:** all injury cases are correct (gate-4 reviews, the
+  deny, and both specialist routes).
+- **Approval controls: 8 of 9 approved.** W1-A04 approved again (it was
+  rejected by the validator in 5.7B.4B). SYN-DOC-010 was flagged by
+  `documents_missing_information`: an earlier over-triggering pattern,
+  varying between runs (r3: review; 5.7B.4B: approve), not related to
+  injuries.
+- **Execution:** 60 model calls, all completed; validator rejections 4 / 16
+  (citations).
+- **Cost:** $0.0214 recorded.
+- **Latency:** p50 12.4 s, p95 17.4 s.
+- **Lifecycle:** cleanup complete; tracing 0.
+
 ### Why run r2 is incomplete
 
 The run was started as a background job of the Claude Code session, and the
