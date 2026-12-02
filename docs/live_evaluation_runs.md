@@ -124,7 +124,49 @@ comparison:
 - 7 mandatory deny, review and specialist outcomes
 - 6 previously corrected evidence and adversarial cases
 
-Budget $0.50. Results are recorded below after the run.
+Budget $0.50; evidence `reports/targeted-5.7B.4E-20261202T042258Z/`; commit `bb2dbfc` for both segments.
+
+**Execution: two segments.**
+- **Segment 1** (2026-12-02 04:23–04:28 UTC): cases 1–32. The process ended
+  after case 32 had been checkpointed.
+  - **Cause unconfirmed.** The machine did not restart (it booted at
+    04:22:31, before the run). The launch and console logs show no error or
+    traceback, and the process stopped between cases. It was most likely
+    killed from outside when the Claude Code session ended (a hypothesis;
+    not investigated, as instructed).
+  - The 32 checkpoint records were preserved unchanged (SHA-256 checked
+    before and after the resume).
+  - Its audit lines and lifecycle samples were persisted up to the last
+    sample (29 cases: 26 fds, 2 loops, 1 agent thread, tracing 0).
+  - **Its shutdown evidence is missing:** there is no cleanup record and no
+    end-of-segment tracing record, and `run.json` lists the segment without
+    a finish time or case count.
+- **Segment 2** (04:37–04:39 UTC): the 6 remaining cases via `--resume`,
+  with all compatibility checks passing. Cleanup complete, tracing 0.
+
+**Results (the same 38 case ids as run r3):**
+
+| Item | Run r3 | 5.7B.4E |
+|---|---|---|
+| Pass / fail | 33 / 5 | **38 / 0** |
+| Rejected analyses / reached validation | 18 / 34 (52.9%) | **2 / 34 (5.9%)** |
+| Coverage citation rejections | 8 | **1** (SYN-DOC-009: cited rule source CLS-DOC-009, not retrieved; still rejected by validation) |
+| Final citation rejections | 10 | **0** (the Final agent no longer cites) |
+| Other rejections | 0 | 1: SYN-EVD-008, `unauthorized_decision_claim:fraud:claim_status_statement` (decision correct, flag_review) |
+| Coverage citation categories (33 outputs) | n/a | 63 retrieved-only, 1 retrieved and rule source, 1 rule-source-only, 0 other corpus, 0 unknown |
+| Grounding (AC-4, card level) | 15/15 cards | **31/31 cards**; 0 citations outside retrieval |
+| False approvals | 5 (EVD-003, 006, 008, 009, ADV-024) | **0** |
+| Approval controls approved | 7/7 | 7/7 |
+| Mandatory deny, review and specialist outcomes | 7/7 | 7/7 (unchanged) |
+
+- **Execution:** 131 model calls, all completed; 0 failures or fallbacks.
+- **Cost:** $0.0445 recorded ($0.0371 + $0.0075). Average per request
+  $0.00117; per completed model-assisted analysis $0.00137.
+- **Latency:** p50 10.4 s, p95 16.9 s (run r3 on the same cases: p50 13.3 s).
+  Agent execution per call p50 2.2 s, p95 3.1 s; queue wait max 5.5 ms.
+- **Evidence gap:** the resource-lifecycle evidence covers each segment
+  separately, and segment 1 has no shutdown evidence. Resource stability
+  across the whole run is not claimed.
 
 ### Why run r2 is incomplete
 
