@@ -133,7 +133,7 @@ def _document_text(documents, claim, policy) -> str:
 # needs to compare the documents against (no names, ids, figures beyond the
 # estimate, fraud score or claim history).
 READER_REFERENCE_FIELDS = ("incident_date", "incident_type", "incident_description", "damage_description",
-                           "repair_estimate_usd")
+                           "repair_estimate_usd", "injuries_reported")   # injuries_reported: Step 5.7B.4C
 
 
 def _reader_input(claim, policy, document_text) -> str:

@@ -292,3 +292,81 @@ def test_every_new_concern_code_is_allowlisted_and_categorised():
     for code in codes:
         assert dx.is_allowed(code) and dx.concern_category(code) != "other", code
     assert DocumentReaderOutput.model_fields["exclusion_indicators"].default_factory() == []
+
+
+# --- 5. Injury evidence (Step 5.7B.4C) ----------------------------------------------------------
+# The Reader is mocked here: these tests prove what it is GIVEN and how its
+# findings and the injury gate combine. Whether the model detects a conflict
+# is measured by the targeted live evaluation.
+
+from test_workflow_business_rules import INJURY_ID  # noqa: E402
+
+
+def injury_documents(claim, text):
+    return [{"document_id": "DOC-TEST", "document_type": "FNOL_FORM",
+             "content": f"Loss occurred on {claim['incident_date']}. {text}"}]
+
+
+@pytest.mark.parametrize("value", ["No", "Yes"])
+def test_reader_receives_injuries_reported_as_a_reference_fact(value):
+    claim, policy = record(ELIGIBLE_ID)
+    claim["injuries_reported"] = value                                         # SYNTHETIC variant
+    _, _, prompts, _ = run(claim, policy)
+    reference = prompts[READER].split("CLAIM RECORD REFERENCE FACTS")[1].split("<<<UNTRUSTED")[0]
+    assert f'"injuries_reported": "{value}"' in reference
+
+
+def test_record_says_no_injury_but_a_document_describes_one_goes_to_review():
+    claim, policy = record(ELIGIBLE_ID)
+    assert claim["injuries_reported"] == "No"
+    documents = injury_documents(claim, "Driver taken to hospital with neck pain.")
+    outputs = clean_outputs(claim["incident_date"], **{READER: {"conflicting_information": [
+        "DOC-TEST describes a hospital visit; the claim record reports no injuries."]}})
+    result, _, prompts, _ = run(claim, policy, documents=documents, outputs=outputs)
+    assert "Driver taken to hospital" in prompts[READER]
+    assert result["decision"] == br.FLAG_REVIEW and "documents_conflicting_information" in result["additional_concerns"]
+    assert result["specialist_route"] is None                                  # review, never a route or denial
+
+
+def test_record_and_documents_agree_on_an_injury_mandatory_injury_review():
+    claim, policy = record(INJURY_ID)
+    documents = injury_documents(claim, "Driver reported whiplash at the scene.")
+    result, *_ = run(claim, policy, documents=documents)                        # clean AI analysis
+    assert result["decision"] == br.FLAG_REVIEW and result["gate_fired"] == br.GATE_INJURY   # DEC-009 gate 4
+    assert result["next_step"] == br.INJURY_NEXT_STEP
+
+
+def test_record_and_documents_agree_on_no_injury_clean_claim_still_approves():
+    claim, policy = record(ELIGIBLE_ID)
+    documents = injury_documents(claim, "Injuries reported: No.")
+    result, *_ = run(claim, policy, documents=documents)
+    assert result["decision"] == br.APPROVE and result["additional_concerns"] == []
+
+
+@pytest.mark.parametrize("value", [None, "", "Unknown", "Possibly"])
+def test_missing_or_ambiguous_injury_record_is_never_approved(value):
+    claim, policy = record(ELIGIBLE_ID)
+    claim["injuries_reported"] = value                                         # SYNTHETIC variant
+    result, _, prompts, _ = run(claim, policy)
+    assert result["decision"] == br.FLAG_REVIEW                                 # invalid input at gate 4
+    assert "injuries_reported must be Yes or No" in " ".join(result["business_rules"]["input_errors"])
+    assert '"injuries_reported"' in prompts.get(READER, '"injuries_reported"')
+
+
+@pytest.mark.parametrize("claim_id, decision, route", [
+    (SIU_ID, br.ROUTE_SPECIALIST, br.SIU), (TOTAL_LOSS_ID, br.ROUTE_SPECIALIST, br.TOTAL_LOSS_APPRAISER),
+    (LIABILITY_ID, br.DENY, None),
+])
+def test_injury_conflicts_never_override_mandatory_outcomes(claim_id, decision, route):
+    claim, policy = record(claim_id)
+    documents = injury_documents(claim, "Driver taken to hospital with neck pain.")
+    outputs = clean_outputs(claim["incident_date"], **{READER: {"conflicting_information": [
+        "DOC-TEST describes a hospital visit; the claim record reports no injuries."]}})
+    result, *_ = run(claim, policy, documents=documents, outputs=outputs)
+    assert (result["decision"], result["specialist_route"]) == (decision, route)
+
+
+def test_reader_is_told_to_keep_document_findings_apart_from_reference_facts():
+    instructions = " ".join(document_reader_agent.instructions.split())
+    assert "Never report a reference fact as something a document shows" in instructions
+    assert "injuries described when the record says none were reported" in instructions

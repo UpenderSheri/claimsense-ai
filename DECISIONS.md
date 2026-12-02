@@ -1269,3 +1269,38 @@ to a specialist and never changes a figure.
 - **The scanner stays incomplete by nature.** The Reader's
   `embedded_instructions` is a second, model-based layer.
 - **Regression tests:** `tests/test_evidence_reasoning.py` (66 tests).
+
+### Addendum (Step 5.7B.4C): injuries in the Reader's reference facts
+
+The 60-case targeted evaluation fixed all seven original false approvals but
+showed a new one, SYN-EVD-004: the FNOL describes a hospital visit while the
+claim record says no injuries were reported. `injuries_reported` was not among
+the Reader's reference facts, so the conflict was invisible to it. (In run r3
+the case passed only because an unrelated coverage concern happened to block
+the approval.)
+
+- `injuries_reported` is added to `READER_REFERENCE_FIELDS` (approved).
+- The Reader's instructions now say explicitly:
+  - its findings (incident date and type, vehicle, summary) come from the
+    documents only;
+  - a reference fact is never reported as a document finding or copied;
+  - an injury described against a "no injury" record, or the reverse, is a
+    conflict.
+- The injury gate (DEC-009 gate 4) is unchanged: a CMS "Yes" is a mandatory
+  injury review, and a missing or ambiguous value is invalid input (also a
+  review). Neither can be approved.
+- **CMS field review (read-only; nothing else added).** These fields could
+  support further document comparisons but need approval:
+  - vehicle identity (`vehicle_year`, `vehicle_make`, `vehicle_model`,
+    `vehicle_vin`), to catch a document describing a different vehicle;
+  - `police_report_filed`, against police-report evidence (CLS-FRD-007 names
+    "absence of a police report where injury ... is reported").
+
+  Not suitable or not needed:
+  - names and the policy record: privacy, and the rules use them already;
+  - the fraud score and claim history: model judgment, and deterministic
+    checks cover them;
+  - `claim_status`, `created_at`, ids: not evidence about the loss.
+- Tests: injury cases in `tests/test_evidence_reasoning.py` (record No and
+  document injury, both Yes, both No, missing or ambiguous record, mandatory
+  outcomes, clean approval).
