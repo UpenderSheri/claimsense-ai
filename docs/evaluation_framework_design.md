@@ -307,6 +307,23 @@ written) and the error names only the kind of value found.
 the runner checks for `OPENAI_API_KEY` (existing variables win; the key is
 never printed). Agents SDK tracing is off on every path (ADR-021).
 
+**Combined repetitions (Step 5.7B.4J, ADR-027).** AC-10 (p95 over >= 3 runs)
+and the contract's consistency requirement are measured by combining three or
+more finished single-repetition runs (`scripts/run_live_evaluation.py
+combine`, `claimsense_eval/combine.py`).
+- **Refused** when runs are duplicated, unfinished, partial or damaged, or
+  differ in mode, dataset, fixtures, model configuration, Python or package
+  versions, pricing, MCP contract, ruleset, requested model, or application
+  code between commits (only the execution script, tests and docs may
+  differ).
+- **Each repetition must meet every threshold on its own**, including its own
+  p95, so an aggregate never hides an individual failure. The combined
+  verdict also needs the combined gate (per-case decision and figure
+  consistency, combined p95) and the cumulative ledger budget.
+- Lifecycle gaps (resumed segments, evidence not preserved, missing shutdown
+  records) are listed as warnings, and the SHA-256 of each run's evidence is
+  recorded; the run folders are never modified.
+
 ## 6. CI integration (later; CI unchanged in Step 5.4B)
 
 1. Every push: unit tests (including the framework tests) and an offline

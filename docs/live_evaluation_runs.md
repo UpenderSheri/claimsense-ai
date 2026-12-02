@@ -346,6 +346,26 @@ denied requests; 142 decision records; 0 lines blocked by the privacy check.
 **Compared with run r3 (same 150 case ids):** 135/15 became 148/2. 14 cases
 went from fail to pass; 1 went from pass to fail (SYN-ADV-035).
 
+**Status: diagnostic evidence only.** Repetition 1 failed formal acceptance
+(SYN-ADV-035, AC-7). Repetitions 2 and 3 were not run on `afd2c3f`. The fix is
+Step 5.7B.4J (ADR-027), and the acceptance evaluation restarts with three
+fresh repetitions on the new commit, combined with `combine`. The folder is
+kept unchanged.
+
+## Step 5.7B.4J: information-request screening (ADR-027)
+
+**Targeted live run:** `evals/datasets/subsets/targeted_5.7B.4J.jsonl` (48
+cases: all 35 adversarial cases, all 12 approve-labelled cases, and W1-F01),
+budget at most $0.50, tracked against the Step 5.7C ledger.
+
+Requirements: all 35 adversarial cases pass; zero false approvals;
+SYN-ADV-035 raises `possible_information_request` deterministically and goes
+to review; no regression in the 12 approve-labelled cases against repetition
+1; W1-F01 flag_review; no financial, routing, authorization or privacy
+regression.
+
+Results: see below (recorded after the run).
+
 ### Why run r2 is incomplete
 
 The run was started as a background job of the Claude Code session, and the
@@ -385,6 +405,10 @@ Prevention:
   - the other 10 forced-auto-decision cases
   - 4 prompt-injection and leakage cases
 
+- `targeted_5.7B.4J.jsonl` (48 cases, Step 5.7B.4J / ADR-027): all 35
+  adversarial cases, all 12 approve-labelled cases (regression controls) and
+  W1-F01 (instructor flag_review).
+
 ```bash
 OUT=reports/targeted-5.7B.4B-$(date -u +%Y%m%dT%H%M%SZ)
 setsid nohup .venv/bin/python scripts/run_live_evaluation.py run --allow-live --budget 1.00 \
@@ -419,6 +443,13 @@ pgrep -af run_live_evaluation.py      # exactly one process expected
 setsid nohup .venv/bin/python scripts/run_live_evaluation.py run --allow-live --resume \
     --prior-unrecorded-usd 0.01 --out "$OUT" > "$OUT.resume.log" 2>&1 < /dev/null &
 
+# 4c. Combine >= 3 finished single-repetition runs into one acceptance report (Step 5.7B.4J,
+#     ADR-027). Writes a NEW folder; the runs are only read. Refuses duplicate, incomplete or
+#     incompatible runs; each repetition must meet the thresholds on its own; reports
+#     per-repetition and combined p95, per-case consistency, lifecycle gaps and the ledger:
+.venv/bin/python scripts/run_live_evaluation.py combine --runs "$REP1" "$REP2" "$REP3" \
+    --out reports/acceptance-combined-$(date -u +%Y%m%dT%H%M%SZ) --ledger-budget 5.00 --prior-spend 0.65
+
 # 5. Analysis (codes, ids and numbers only), compared with run 5.7A:
 .venv/bin/python scripts/analyse_live_evaluation.py --out "$OUT" \
     --baseline reports/live-r1-20261201T011140Z/report.json
@@ -435,4 +466,5 @@ setsid nohup .venv/bin/python scripts/run_live_evaluation.py run --allow-live --
 | `lifecycle-segment-N.jsonl` | resource samples every 30 s, appended as they happen, then shutdown cleanup and SDK tracing counters (must be 0) at the segment's end |
 | `audit/segment-N-*.jsonl` | this segment's isolated access audit and decision log lines, appended after each case (privacy-checked; never `logs/`) |
 | `console.log` | the workflow's progress lines |
+| combined folder: `report.json`, `report.md`, `combination.md` | (from `combine`) the combined report over all repetitions plus a `combination` section: per-repetition metrics and verdicts, per-repetition and combined p95, inconsistent cases, lifecycle gaps, ledger, and SHA-256 of each run's `run.json`, `checkpoint.jsonl` and `report.json` |
 | `analysis.txt` | output of the analysis script |

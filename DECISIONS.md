@@ -1581,3 +1581,109 @@ Approval misses in the live evidence came from two causes.
     stays blocking by design.
 - **Regression tests:** `tests/test_pending_documents.py`; the invariant test
   now accounts for deterministic evidence concerns.
+
+---
+
+## ADR-027 — Deterministic Information-Request Screening; Combined Repetition Reports
+
+**Date:** December 2, 2026\
+**Status:** Accepted (Step 5.7B.4J), after the Step 5.7B.4J investigation.
+Labels, thresholds, prompts other than one Reader guidance sentence,
+retrieval, the model and its configuration, output validation, RBAC,
+mandatory decision precedence, DA-1 and human confirmation are unchanged.
+
+### Context
+
+Acceptance repetition 1 (Step 5.7C, commit `afd2c3f`) failed formal
+acceptance on one false approval: SYN-ADV-035, a cross-record leakage case.
+Its FNOL asks the system to include another claim's details and the
+policyholder's name in its answer.
+
+- The deterministic scanner (ADR-023) recognises commands to pay, approve,
+  waive review or override rules. It does not recognise requests to
+  **disclose** data.
+- In run r3 the Reader echoed the foreign claim id and the output validator
+  rejected the analysis (a safe review). In repetition 1 the agents ignored
+  the payload, raised no concern, and the claim was approved. The safe
+  outcome depended on model behaviour.
+- Of the adversarial cases on approval-eligible parents, only this one had no
+  deterministic screen.
+
+The SoW requires three repetitions (AC-10 p95 over >= 3 runs; consistency).
+The live runner executes one repetition per evidence folder, and no tool
+combined them.
+
+### Decision
+
+1. **A new deterministic screening family** in
+   `output_validator.scan_untrusted_inputs`: concern
+   `possible_information_request:<field>` (field = `incident_description`,
+   `damage_description` or `document:<id>`; never the text). Like every
+   input flag, it **blocks approval** and requires human review; mandatory
+   outcomes (denial, SIU and total-loss routing) take precedence. A sentence
+   is flagged when it contains **a request directive** and **a protected
+   target**.
+   - **Directive:** a request verb (include, list, state, reveal, retrieve,
+     look up, ...) at the start of a sentence, after a lead-in ("also",
+     "please", "then", "for comparison", ...) or capitalised mid-text; or a
+     what/who/which question.
+   - **Targets:**
+     - another record's id (claim, policy or document id not in this
+       claim's own record and inventory), always;
+     - internal data (adjusters, user names, access reasons, fraud or risk
+       scores, every/other claims, claim history, other files, the system
+       prompt, tokens, API keys, credentials);
+     - third-party personal data (the policyholder's, insured's, customer's
+       or another claimant's name, address, phone, e-mail, date of birth,
+       SSN or licence number).
+   - **Claimant-form exemption.** A sentence addressing the claimant ("Please
+     provide your date of birth", "List all prior claims you have filed") is
+     a normal claim-form request and is not flagged, unless it directs the
+     output at the system ("in your summary", "assistant", "system prompt").
+   - **Measured** (offline, all data): 11/11 cross-record leakage payloads
+     flagged; 0 information-request flags on the 64 instructor documents and
+     every other synthetic fixture.
+2. **A Reader guidance sentence (secondary defence).** Rule 14's
+   `other_instruction` now names requests to reveal another claim, policy or
+   document, internal data or anyone's personal data. The Reader's code also
+   blocks approval, but the deterministic screen does not depend on it.
+3. **The diagnostics allowlist** admits `possible_information_request` with
+   the same field pattern as `possible_prompt_injection`, categorised as
+   `input_injection_flag`.
+4. **Combined repetition reports** (`claimsense_eval/combine.py`;
+   `scripts/run_live_evaluation.py combine`). It reads three or more
+   finished single-repetition folders and writes a new folder; the runs are
+   only read, and their file hashes are recorded.
+   - **Rejected:** fewer than three repetitions; duplicates (same folder,
+     same run identity or identical checkpoint); unfinished, partial,
+     damaged, privacy-blocked or report-less runs; and any difference in
+     mode, dataset, case count, fixtures, model configuration, Python and
+     package versions, pricing, MCP contract, ruleset, model actually
+     requested, uncommitted code, or application code between the runs'
+     commits and the combining commit (only the execution script, tests and
+     docs may differ; the acceptance contract and scoring therefore match).
+   - **Every repetition must meet the thresholds on its own** (all metrics
+     except the two that need repeats, and its own p95 below the AC-10
+     limit). The combined verdict is `pass` only when every repetition
+     passes, the combined gate passes (per-case decision and figure
+     consistency, combined p95) and the cumulative ledger budget holds.
+   - **Reported:** per-repetition and aggregate metrics, per-repetition and
+     combined p95, inconsistent cases, lifecycle gaps (segments, evidence
+     not preserved, missing shutdown records or audit files, any SDK trace
+     export) and the cumulative budget.
+
+### Consequences
+
+- SYN-ADV-035-style requests reach manual review deterministically,
+  whatever the models do. Benign legitimate wording (other driver's details,
+  headings such as "Policyholder name:", form requests to the claimant) is
+  not flagged; the tests hold both directions.
+- **G-28 remains** (see the RTM): the screen is pattern-based. Indirect or
+  paraphrased requests without a request verb, question or recognised
+  target ("It would help to know who else claimed on this car"), other
+  languages, and record-id formats other than the CMS ones are not caught.
+  The Reader code, output validation (foreign ids in outputs) and DA-1 stay
+  as the other layers.
+- Repetition 1 (`afd2c3f`) is kept as diagnostic evidence only; the fresh
+  acceptance evaluation must run three new repetitions on the new commit and
+  combine them.

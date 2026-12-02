@@ -100,6 +100,7 @@ TRANSPORT_FAILURES = frozenset({
 
 CONCERN_PREFIXES = (
     ("possible_prompt_injection", "input_injection_flag"),
+    ("possible_information_request", "input_injection_flag"),
     ("ai_analysis_failed", "ai_failure"),
     ("ai_not_run", "not_run"),
     ("policy_exception_unsupported", "policy_exception"),
@@ -132,7 +133,7 @@ def is_allowed(code) -> bool:
         return tail in READER_CODES[head]
     if head == "ai_analysis_failed":
         return bool(EXCEPTION_TYPE.match(tail))
-    if head == "possible_prompt_injection":
+    if head in ("possible_prompt_injection", "possible_information_request"):
         return bool(INJECTION_FIELD.match(tail))
     if head == "policy_exception_unsupported":
         return tail in EXCEPTION_PROBLEMS

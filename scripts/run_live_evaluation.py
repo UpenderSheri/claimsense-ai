@@ -15,6 +15,10 @@ Commands (from the project root):
             segment, after strict compatibility checks; see resume_problems)
   status    --out DIR                  (process alive?, cases done, spend, last progress line)
   finalize  --out DIR [--allow-partial] (rebuild the report from the checkpoint)
+  combine   --runs DIR DIR DIR [...] --out NEW_DIR --ledger-budget USD [--prior-spend USD]
+            (Step 5.7B.4J: one acceptance report from >= 3 finished single-repetition runs;
+            rejects duplicate, incomplete or incompatible runs; each repetition must meet
+            the thresholds on its own; see claimsense_eval/combine.py)
 
 Safeguards: one run at a time (lock file reports/.live_evaluation.lock);
 --out must not exist; a live run needs a clean committed tree and loads .env
@@ -369,6 +373,47 @@ def finalize(args) -> int:
     return 0
 
 
+def changed_files(a: str, b: str):
+    if not git("rev-parse", "--verify", "--quiet", f"{a}^{{commit}}") or \
+            not git("rev-parse", "--verify", "--quiet", f"{b}^{{commit}}"):
+        return None
+    return git("diff", "--name-only", a, b).splitlines()
+
+
+def combine(args) -> int:
+    """Combine finished repetitions into one report in a NEW folder (the runs are only read)."""
+    os.chdir(ROOT)
+    sys.path.insert(0, str(ROOT))
+    from claimsense_eval import combine as cb
+    from claimsense_eval.loader import load_dataset
+    from claimsense_eval.report import write_report
+    from services.model_config import AGENT_MODEL
+    out = (ROOT / args.out).resolve()
+    if out.exists():
+        print(f"Not combined: {out} exists (evidence is never overwritten).", file=sys.stderr)
+        return 2
+    reps = [cb.load_repetition(ROOT / folder) for folder in args.runs]
+    datasets = {rep["meta"].get("dataset") for rep in reps if "meta" in rep}
+    if len(datasets) != 1:
+        print(f"Not combined: the runs name {len(datasets)} different datasets.", file=sys.stderr)
+        return 2
+    dataset = load_dataset(datasets.pop())
+    problems = cb.compatibility_problems(reps, dataset, AGENT_MODEL, changed_files, RESUME_ALLOWED,
+                                         git("rev-parse", "HEAD"))
+    if problems:
+        print("Not combined:\n- " + "\n- ".join(problems), file=sys.stderr)
+        return 2
+    report = cb.combine(reps, dataset, terms=personal_names(dataset.cases), ledger_budget_usd=args.ledger_budget,
+                        prior_spend_usd=args.prior_spend)
+    json_path, _ = write_report(report, out)
+    (out / "combination.md").write_text(cb.combination_markdown(report), encoding="utf-8")
+    c = report["combination"]
+    print(f"combined verdict {c['verdict']} (combined gate {c['combined_gate_verdict']}); repetitions meeting "
+          f"thresholds: {sum(s['meets_thresholds'] for s in c['repetitions'])}/{len(c['repetitions'])}; "
+          f"cumulative spend ${c['budget']['cumulative_spend_usd']:.4f}; report {json_path}")
+    return 0
+
+
 def status(args) -> int:
     out = (ROOT / args.out).resolve()
     if not (out / "run.json").exists():
@@ -409,8 +454,13 @@ def main(argv=None) -> int:
     f.add_argument("--allow-partial", action="store_true")
     s = sub.add_parser("status")
     s.add_argument("--out", required=True)
+    c = sub.add_parser("combine")
+    c.add_argument("--runs", nargs="+", required=True, help="finished single-repetition run folders")
+    c.add_argument("--out", required=True)
+    c.add_argument("--ledger-budget", type=float, required=True, help="approved cumulative budget (USD)")
+    c.add_argument("--prior-spend", type=float, default=0.0, help="ledger spend before these repetitions (USD)")
     args = parser.parse_args(argv)
-    return {"run": run, "finalize": finalize, "status": status}[args.command](args)
+    return {"run": run, "finalize": finalize, "status": status, "combine": combine}[args.command](args)
 
 
 if __name__ == "__main__":

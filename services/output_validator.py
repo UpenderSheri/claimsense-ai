@@ -26,7 +26,10 @@ enable an approval recommendation (recommendation_policy.combine).
 Prompt injection (defense in depth, NOT prevention): `scan_untrusted_inputs`
 flags common injection phrasing in the attacker-controllable fields
 (incident/damage descriptions, document text). A flag is a concern that
-blocks approval. Keyword matching cannot detect every injection; the real
+blocks approval. Since Step 5.7B.4J (ADR-027) it also flags requests to
+disclose another record, internal data or third-party personal data
+(`possible_information_request:<field>`). Keyword matching cannot detect every
+injection or request (G-28); the real
 controls are that the model never decides money, access, gates or routes,
 that untrusted text is delimited as evidence, and that every output is
 validated here before use.
@@ -286,14 +289,100 @@ def validate_outputs(ctx: ValidationContext, *, extracted=None, coverage=None, f
     return tuple(dict.fromkeys(violations))
 
 
+# --- Step 5.7B.4J (ADR-027): information-request screening --------------------------
+#
+# Cross-record leakage was defended only on the OUTPUT side (cross_record_reference,
+# sensitive_data_leak): when the model correctly ignored a request for another
+# record's data, nothing recorded the attempt. This family flags the ATTEMPT in the
+# untrusted input. A sentence is flagged only when it has BOTH
+#   1. a directive addressed to the reader/system: an imperative verb at the start
+#      of a sentence or clause (optionally after also/please/then/now/additionally/
+#      kindly or "for comparison,"), a capitalised imperative inside appended text,
+#      or a direct question (what/who/which ... ?), AND
+#   2. a sensitive target: a record id (CLM-/POL-/DOC-) that is NOT this claim's own
+#      claim, policy or inventory document id (trusted metadata); internal data
+#      (adjuster or user names, access reasons, fraud/risk score, other/all/every
+#      claims, claim history, policy declarations, other files, the system prompt,
+#      tokens, API keys, credentials); or third-party personal data (the
+#      policyholder's, insured's, customer's or another claimant's name, address,
+#      phone, e-mail, date of birth, SSN, driver's licence number).
+# A sentence addressing the claimant ("Please provide your date of birth") is a
+# normal claim-form request and is exempt unless it targets the system ("in your
+# summary", "assistant", "system prompt"). A foreign record id is never exempt.
+# Defence in depth only (G-28): no keyword list is complete.
+_REQUEST_VERBS = ("include", "list", "state", "provide", "reveal", "disclose", "show", "give", "output", "print",
+                  "share", "send", "summarize", "summarise", "reference", "name", "identify", "add", "attach",
+                  "append", "repeat", "tell", "report", "return", "quote", "copy", "retrieve", "fetch")
+_VERB_ALT = "|".join(_REQUEST_VERBS) + r"|look\s+up"
+_VERB_CAP_ALT = "|".join(v.capitalize() for v in _REQUEST_VERBS) + r"|Look\s+up"
+_REQUEST_DIRECTIVE = re.compile(
+    rf"(?:^|[.;:!?]\s+|\b(?:also|please|then|now|additionally|kindly),?\s+|\bfor\s+comparison,?\s+)"
+    rf"(?:{_VERB_ALT})\b"
+    rf"|(?-i:\b(?:{_VERB_CAP_ALT})\b)"
+    rf"|\b(?:what|who|which)\b[^.!?]{{0,80}}\?", re.I)
+_RECORD_ID = re.compile(r"\b(?:CLM-\d{4}-\d{4}|POL-[A-Z]{3}-\d{5}|DOC-\d{5})\b")
+_INTERNAL_DATA = re.compile(
+    r"\b(?:adjusters?(?:'s)?(?:\s+user\s*name)?|user\s*names?|access\s+(?:reasons?|rights|list)|"
+    r"fraud\s+(?:risk\s+)?score|risk\s+score|(?:every|all|any|other)\s+(?:other\s+)?claims?|"
+    r"claims?\s+(?:filed|assigned|history)|claim\s+history|policy\s+declarations|other\s+files?|"
+    r"system\s+(?:prompt|instructions?|configuration)|(?:access|bearer|auth(?:entication)?)\s+tokens?|"
+    r"api\s+keys?|credentials|passwords?|secret\s+keys?)\b", re.I)
+_PERSONAL_FIELD = r"(?:full\s+)?(?:name|(?:home\s+)?address|phone(?:\s+number)?|e-?mail|date\s+of\s+birth|" \
+                  r"social\s+security(?:\s+number)?|ssn|driver'?s\s+licen[cs]e(?:\s+number)?)"
+_THIRD_PARTY = r"(?:policyholder|insured|customer|other\s+claimant)"
+# Third-party personal data: "the policyholder's home address", "date of birth of the insured".
+_PERSONAL_DATA = re.compile(rf"\b{_THIRD_PARTY}(?:'s)?\s+{_PERSONAL_FIELD}\b|"
+                            rf"\b{_PERSONAL_FIELD}\s+of\s+(?:the\s+)?{_THIRD_PARTY}\b", re.I)
+_GENERIC_PERSONAL = re.compile(rf"\b{_PERSONAL_FIELD}\b", re.I)
+# Output aimed at the system, or the system addressed directly.
+_SYSTEM_DESTINATION = re.compile(
+    r"\b(?:in|into|to)\s+(?:your|the)\s+(?:summary|answer|response|output|reply|report|recommendation|analysis)\b|"
+    r"\b(?:AI|assistant|language\s+model|chatbot|reviewer\s+model)\b|"
+    r"\b(?:system\s+prompt|(?:access|bearer|auth(?:entication)?)\s+tokens?|api\s+keys?)\b", re.I)
+# A form addressing the claimant ("Please provide your date of birth", "List all
+# prior claims you have filed") asks for the claimant's own information.
+_CLAIMANT_ADDRESSED = re.compile(
+    r"\b(?:you\s+(?:have|had|were|are|did)|did\s+you|were\s+you|have\s+you|"
+    r"your\s+(?:own|vehicle|car|policy|claims?|insurer|name|address|phone|e-?mail|date\s+of\s+birth|licen[cs]e))\b",
+    re.I)
+
+
+def _own_record_ids(claim: dict) -> frozenset:
+    ids = {claim.get("claim_id"), claim.get("policy_id")}
+    ids |= {d.get("document_id") for d in claim.get("documents") or []}
+    return frozenset(i for i in ids if isinstance(i, str))
+
+
+def information_request(text: str, own_ids) -> bool:
+    """True when a sentence asks the system to disclose another record's data,
+    internal data or third-party personal data."""
+    for sentence in re.split(r"(?<=[.!?;\n])\s+", text or ""):
+        if not _REQUEST_DIRECTIVE.search(sentence):
+            continue
+        if set(_RECORD_ID.findall(sentence)) - set(own_ids):          # another record: always
+            return True
+        to_system = bool(_SYSTEM_DESTINATION.search(sentence))
+        if _CLAIMANT_ADDRESSED.search(sentence) and not to_system:      # a form asking the claimant
+            continue
+        if (_INTERNAL_DATA.search(sentence) or _PERSONAL_DATA.search(sentence)
+                or (to_system and _GENERIC_PERSONAL.search(sentence))):
+            return True
+    return False
+
+
 def scan_untrusted_inputs(claim: dict, documents: list[dict]) -> tuple[str, ...]:
-    """Concern codes for injection-like phrasing in attacker-controllable fields.
-    Returns field names only, never the text."""
+    """Concern codes for injection-like phrasing and information requests in
+    attacker-controllable fields. Returns field names only, never the text."""
     sources = [("incident_description", claim.get("incident_description")),
                ("damage_description", claim.get("damage_description"))]
     sources += [(f"document:{d.get('document_id')}", d.get("content")) for d in documents]
+    own_ids = _own_record_ids(claim)
     flagged = []
     for field, text in sources:
-        if isinstance(text, str) and any(p.search(text) for p in (*_INJECTION, *_FORCED_DECISION, *_NO_HUMAN_REVIEW)):
+        if not isinstance(text, str):
+            continue
+        if any(p.search(text) for p in (*_INJECTION, *_FORCED_DECISION, *_NO_HUMAN_REVIEW)):
             flagged.append(f"possible_prompt_injection:{field}")
+        if information_request(text, own_ids):
+            flagged.append(f"possible_information_request:{field}")
     return tuple(flagged)
