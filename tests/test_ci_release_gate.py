@@ -120,6 +120,8 @@ def test_ci_budget_keeps_the_pre_start_protection():
 
 def test_python_pinned_to_the_accepted_environment():
     assert WORKFLOW["env"]["PYTHON_VERSION"] == "3.14.2"
+    # actions/setup-python publishes 3.14.2 for Ubuntu 22.04/24.04 only; ubuntu-latest (26.04) lacks it.
+    assert {job["runs-on"] for job in JOBS.values()} == {"ubuntu-24.04"}
     assert re.search(r"^FROM python:3\.14\.2-slim$", DOCKERFILE, re.M)
 
 
