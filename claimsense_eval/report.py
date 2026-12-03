@@ -119,6 +119,7 @@ def _case_entry(case, runs, pricing) -> dict:
         "ai_failure": dx.failure_of(result),
         "renewal_evidence": dx.safe_renewal_evidence(result.get("renewal_evidence")),
         "damage_evidence": dx.safe_damage_evidence(result.get("damage_evidence")),       # Step 5.7B.4L
+        "incident_account": dx.safe_incident_account(result.get("incident_account")),    # Step 5.7B.4M
         "retrieved_clause_ids": result.get("retrieved_clause_ids", []),
         "cited_clause_ids": result.get("cited_clause_ids", []),
         "expected_citations": case.expectations.expected_citations,

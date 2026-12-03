@@ -50,10 +50,11 @@ def bundle_file(tmp_path):
 
 
 def scripted_outputs(readable=("DOC-91001",)):
-    """Scripted (validator-suite) outputs; the Reader affirms the damage citing the
+    """Scripted (validator-suite) outputs; the Reader affirms the account and damage citing the
     fixture's readable FNOL (Step 5.7B.4L)."""
     outputs = {name: output.model_dump() for name, output in clean_outputs(DATE).items()}
-    outputs[document_reader_agent.name]["damage_evidence"]["supporting_document_ids"] = list(readable)
+    for field_name in ("incident_account", "damage_evidence"):          # Step 5.7B.4M: both assessments
+        outputs[document_reader_agent.name][field_name]["supporting_document_ids"] = list(readable)
     return outputs
 
 

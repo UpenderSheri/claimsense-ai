@@ -15,7 +15,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from claimsense_agents.coverage_recommendation_agent import CoverageOutput, coverage_agent
-from claimsense_agents.document_reader_agent import DamageEvidence, DocumentReaderOutput, document_reader_agent
+from claimsense_agents.document_reader_agent import (
+    DamageEvidence,
+    DocumentReaderOutput,
+    IncidentAccount,
+    document_reader_agent,
+)
 from claimsense_agents.final_recommendation_agent import (
     FinalRecommendationOutput,
     final_recommendation_agent,
@@ -85,16 +90,24 @@ def documents_for(claim):
 # the claim; run() replaces this marker with those ids (the documents vary by test).
 ALL_READABLE = "ALL_READABLE_DOCUMENTS"
 CONFIRMED_DAMAGE = DamageEvidence(assessment="consistent_with_incident", supporting_document_ids=[ALL_READABLE])
+CONFIRMED_ACCOUNT = IncidentAccount(assessment="consistent", supporting_document_ids=[ALL_READABLE])   # 5.7B.4M
+ASSESSMENTS = ("incident_account", "damage_evidence")
+
+
+def _with_ids(output, ids):
+    """Replace the ALL_READABLE marker in both Reader assessments with real ids."""
+    updates = {}
+    for field_name in ASSESSMENTS:
+        evidence = getattr(output, field_name, None)
+        if evidence is not None and evidence.supporting_document_ids == [ALL_READABLE]:
+            updates[field_name] = evidence.model_copy(update={"supporting_document_ids": list(ids)})
+    return output.model_copy(update=updates) if updates else output
 
 
 def affirmed_from_prompt(output, prompt):
     """Replace the ALL_READABLE marker with the readable document ids in a Reader prompt."""
     from support.fake_openai import READABLE_DOCUMENT
-    evidence = getattr(output, "damage_evidence", None)
-    if evidence is None or evidence.supporting_document_ids != [ALL_READABLE]:
-        return output
-    ids = sorted(set(READABLE_DOCUMENT.findall(prompt)))
-    return output.model_copy(update={"damage_evidence": evidence.model_copy(update={"supporting_document_ids": ids})})
+    return _with_ids(output, sorted(set(READABLE_DOCUMENT.findall(prompt))))
 
 
 def clean_outputs(incident_date, **overrides):
@@ -102,7 +115,7 @@ def clean_outputs(incident_date, **overrides):
         document_reader_agent.name: DocumentReaderOutput(
             incident_date=incident_date, incident_type=None, vehicle=None,
             missing_information=[], conflicting_information=[], summary="ok",
-            damage_evidence=CONFIRMED_DAMAGE),
+            incident_account=CONFIRMED_ACCOUNT, damage_evidence=CONFIRMED_DAMAGE),
         coverage_agent.name: CoverageOutput(
             recommendation="COVERAGE_SUPPORTED", reasoning="ok",
             cited_clause_ids=["CLS-COLL-001"], uncertainty=False),
@@ -132,13 +145,11 @@ def run(claim, policy, *, documents="default", outputs=None, fail_at=None, claus
         documents = documents_for(claim)
     outputs = dict(outputs or clean_outputs(claim["incident_date"]))
     reader = outputs.get(document_reader_agent.name)
-    evidence = getattr(reader, "damage_evidence", None)
-    if evidence is not None and evidence.supporting_document_ids == [ALL_READABLE]:
+    if reader is not None:
         inventory = {d.get("document_id") for d in claim.get("documents") or []}
         readable = [d["document_id"] for d in documents or []
                     if d.get("document_id") in inventory and isinstance(d.get("content"), str) and d["content"].strip()]
-        outputs[document_reader_agent.name] = reader.model_copy(
-            update={"damage_evidence": evidence.model_copy(update={"supporting_document_ids": readable})})
+        outputs[document_reader_agent.name] = _with_ids(reader, readable)
 
     def fake_run_sync(agent, prompt):
         if agent.name == fail_at:

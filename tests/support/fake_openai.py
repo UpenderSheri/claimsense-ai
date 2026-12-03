@@ -58,11 +58,13 @@ READABLE_DOCUMENT = re.compile(r"DOCUMENT ID: (DOC-\d{5})\n(?:DOCUMENT TYPE: [^\
 
 
 def _output(agent: str, claim_ids: list[str], incident_dates: dict[str, str], prompt: str = "") -> dict:
-    if agent == "reader":     # confirms the claim's recorded date and the damage (the documents agree)
+    if agent == "reader":     # confirms the recorded date, the account and the damage (the documents agree)
         date = incident_dates.get(claim_ids[0]) if len(claim_ids) == 1 else None
         return {"incident_date": date, "incident_type": None, "vehicle": None,
                 "missing_information": [], "conflicting_information": [], "summary": "ok",
                 "exclusion_indicators": [], "embedded_instructions": [],
+                "incident_account": {"assessment": "consistent",
+                                     "supporting_document_ids": sorted(set(READABLE_DOCUMENT.findall(prompt)))},
                 "damage_evidence": {"assessment": "consistent_with_incident",
                                     "supporting_document_ids": sorted(set(READABLE_DOCUMENT.findall(prompt)))}}
     if agent == "coverage":

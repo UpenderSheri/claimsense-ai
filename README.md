@@ -257,8 +257,9 @@ docker run --rm -p 8000:8000 --env-file .env -v "$PWD/secrets:/app/secrets:ro" \
    citations, personal data, decision wording) before use.
 4. Deterministic combination: `approve` is possible only for a claim that
    passed every rule and has validated AI analysis with no concerns (DA-1),
-   including the Document Reader's affirmative, document-cited assessment that
-   the damage is consistent with the incident (ADR-028).
+   including the Document Reader's two affirmative, document-cited assessments:
+   the damage is consistent with the incident (ADR-028) and the incident accounts
+   agree (ADR-029).
    Model failure or invalid output falls back to the rules (`engine: rules`).
 
 Each card carries `decision` (approve / deny / flag_review / route_specialist),
@@ -304,7 +305,7 @@ names, VINs, claim text, JWTs, Argon2 hashes, API keys and known secrets
 OPENAI_API_KEY=test-key-not-real OPENAI_BASE_URL=http://127.0.0.1:9 python -m pytest tests/ -q
 ```
 
-**1896 passed** (GitHub Codespaces, Python 3.14; Step 5.7B.4L). Tests create their own
+**1914 passed** (GitHub Codespaces, Python 3.14; Step 5.7B.4M). Tests create their own
 temporary JWT secrets, credentials and audit files; agents and RAG are mocked;
 the OpenAI variables above make any unmocked call fail locally. Coverage
 includes: 401 cases (missing, expired, forged, `alg: none`, wrong issuer),

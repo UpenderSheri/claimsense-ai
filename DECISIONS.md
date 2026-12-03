@@ -1779,3 +1779,78 @@ The Step 5.7C final attempt failed formal acceptance (combined verdict
   genuine approvals (the targeted live evaluation measures this). The
   affirmative requirement is not weakened if that happens: regressions are
   reported for a decision.
+
+---
+
+## ADR-029 — Independent Incident-Account Assessment; Reader Instruction Restructuring
+
+**Date:** December 3, 2026\
+**Status:** Accepted (Step 5.7B.4M). ADR-028 (Tier 1 field checks, Tier 2
+damage assessment) is kept. Labels, thresholds, scoring, retrieval, the
+model and its configuration, mandatory decision precedence and the financial
+calculation are unchanged.
+
+### Context
+
+The Step 5.7B.4L targeted evaluation (3 × 25 cases) fixed SYN-EVD-008 but
+**regressed SYN-EVD-005**: approved with no concern in 3/3 repetitions,
+after review in every earlier run. Its police report contradicts the
+claimant's account of the other party (left the scene, not identified, vs
+admitted fault at the scene). The damage itself is consistent, so the new
+`consistent_with_incident` answer was correct; the contradiction simply was
+no longer reported. Fixing one evidence case had moved the problem.
+
+A review of the Reader's schema and instructions found:
+
+1. **One optional list for seven conflict categories** (rule 12). An empty
+   list reads as "no conflict", and nothing asked specifically about who was
+   involved, whether another party was present or identified, or fault.
+2. **Competing rule.** "Do not assess fraud" (rule 6) without saying that
+   reporting a contradiction is not a fraud assessment.
+3. **Overlapping fields without a cumulative rule.** Pre-existing or
+   unrelated damage appears in rules 12, 13 and 18; injuries in 12 and 17.
+   The model could answer one field and treat the others as covered.
+4. **An unscoped damage question** (rule 18) that could be read as overall
+   consistency.
+
+### Decision
+
+1. **A required `incident_account` assessment** in `DocumentReaderOutput`:
+   `consistent` | `contradicted` | `not_established`, plus
+   `supporting_document_ids`.
+   - It covers when, where and how, who and which vehicles were involved,
+     whether another party was present, stayed or was identified, what
+     anyone said about fault, and injuries, across the claimant's account
+     (the reference description and the claimant's own documents), police
+     and witness reports and any other readable document.
+   - **Police or witness corroboration is not required:** the claimant's own
+     readable account, or documents confirming the date and circumstances,
+     can support `consistent` when nothing contradicts it.
+2. **Approval needs both affirmations:** `combine` step 4 requires
+   `damage_evidence_confirmed` **and** `incident_account_confirmed`. Each
+   is confirmed only for its affirmative value citing readable, authorized
+   documents. Otherwise a blocking concern: `incident_account:<value>`,
+   `incident_account:unsupported` or `incident_account:missing`. Unknown
+   cited ids are output-validation violations. The card carries
+   `incident_account` (assessment, supporting ids, confirmed).
+3. **Instruction restructuring (minimal):**
+   - rule 6: reporting contradictions is evidence, not a fraud assessment,
+     and must always be done;
+   - rule 12 names parties, presence of another party and fault;
+   - a new independence rule: each field answers its own question, a
+     finding is reported in every field it applies to, and a consistent
+     answer in one field says nothing about another;
+   - the damage question is scoped to physical damage only.
+4. **Evaluation tooling:** `scripts/run_repetitions.sh` runs repetitions in
+   sequence and signals completion with a marker file and a PID file. The
+   former ad-hoc wait loop (`pgrep -f <script>`) matched its own shell and
+   never ended.
+
+### Consequences
+
+- Two independent affirmative questions replace "no concern = approve" for
+  the two evidence dimensions the live runs showed the agents miss.
+- **Risk:** more unnecessary reviews if the Reader withholds `consistent`
+  on genuine approvals; and any Reader change can shift attention elsewhere
+  (G-31). Every Reader change is therefore measured on the 25-case
+  targeted subset in three repetitions before a full acceptance attempt.

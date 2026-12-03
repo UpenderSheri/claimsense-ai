@@ -99,3 +99,12 @@ def edit_meta(out, **changes):
     meta = json.loads((out / "run.json").read_text())
     meta.update(changes)
     (out / "run.json").write_text(json.dumps(meta))
+
+
+def test_repetition_series_signals_completion_by_file_not_process_pattern():
+    """Step 5.7B.4M: the waiting mechanism cannot match its own process."""
+    text = (ROOT / "scripts" / "run_repetitions.sh").read_text()
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    assert "pgrep" not in code and "pkill" not in code and "ps " not in code
+    assert '.series.done"' in code and '.series.pid"' in code
+    assert "--allow-live" in code and "--resume" not in code              # never resumes automatically

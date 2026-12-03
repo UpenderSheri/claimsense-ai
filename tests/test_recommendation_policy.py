@@ -9,7 +9,7 @@ from decimal import Decimal
 import pytest
 
 from claimsense_agents.coverage_recommendation_agent import CoverageOutput
-from claimsense_agents.document_reader_agent import DamageEvidence, DocumentReaderOutput
+from claimsense_agents.document_reader_agent import DamageEvidence, DocumentReaderOutput, IncidentAccount
 from claimsense_agents.final_recommendation_agent import FinalRecommendationOutput
 from claimsense_agents.fraud_siu_agent import FraudSIUOutput
 from services import business_rules as br
@@ -25,6 +25,7 @@ READABLE = ["DOC-00001"]         # Step 5.7B.4L: the documents the Reader could 
 def reader(**overrides):
     values = dict(incident_date=DATE, incident_type=None, vehicle=None,
                   missing_information=[], conflicting_information=[], summary="ok",
+                  incident_account=IncidentAccount(assessment="consistent", supporting_document_ids=READABLE),
                   damage_evidence=DamageEvidence(assessment="consistent_with_incident",
                                                  supporting_document_ids=READABLE))
     return DocumentReaderOutput(**{**values, **overrides})

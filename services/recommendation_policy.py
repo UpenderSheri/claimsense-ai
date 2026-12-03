@@ -58,6 +58,9 @@ class AIAssessment:
     # Step 5.7B.4L (ADR-028): True only when the Document Reader affirmatively assessed
     # the damage as consistent with the incident, citing readable authorized documents.
     damage_evidence_confirmed: bool | None = None
+    # Step 5.7B.4M (ADR-029): True only when the Reader affirmatively assessed the
+    # incident accounts as consistent, citing readable authorized documents.
+    incident_account_confirmed: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -186,7 +189,7 @@ def assess_ai(*, system_incident_date, extracted=None, retrieved_ids=(), coverag
     """
     concerns = list(input_flags)
     date_verified = None
-    damage_confirmed = None
+    damage_confirmed = account_confirmed = None
     if extracted is not None:
         date_verified = bool(extracted.incident_date) and extracted.incident_date == system_incident_date
         if not date_verified:
@@ -200,16 +203,21 @@ def assess_ai(*, system_incident_date, extracted=None, retrieved_ids=(), coverag
             concerns.append(f"documents_exclusion_indicator:{indicator.code}")
         for instruction in getattr(extracted, "embedded_instructions", None) or []:
             concerns.append(f"documents_embedded_instruction:{instruction.code}")
-        damage_confirmed, damage_concern = _damage_evidence(extracted, readable_document_ids)
-        if damage_concern:
-            concerns.append(damage_concern)
+        # Step 5.7B.4M: two independent affirmative assessments (ADR-028, ADR-029).
+        account_confirmed, account_concern = _affirmed(extracted, "incident_account", ACCOUNT_CONFIRMED,
+                                                       readable_document_ids)
+        damage_confirmed, damage_concern = _affirmed(extracted, "damage_evidence", DAMAGE_CONFIRMED,
+                                                     readable_document_ids)
+        concerns += [c for c in (account_concern, damage_concern) if c]
 
     if skipped:
         return AIAssessment(NOT_RUN, date_verified, tuple(concerns + [skipped]),
-                            damage_evidence_confirmed=damage_confirmed)
+                            damage_evidence_confirmed=damage_confirmed,
+                            incident_account_confirmed=account_confirmed)
     if failure:
         return AIAssessment(FAILED, date_verified, tuple(concerns + [f"ai_analysis_failed:{failure}"]), failure,
-                            damage_evidence_confirmed=damage_confirmed)
+                            damage_evidence_confirmed=damage_confirmed,
+                            incident_account_confirmed=account_confirmed)
 
     invalid = list(violations)
     retrieved = set(retrieved_ids)
@@ -246,29 +254,34 @@ def assess_ai(*, system_incident_date, extracted=None, retrieved_ids=(), coverag
         concerns.append(stopped)
     all_concerns = tuple(dict.fromkeys(invalid + concerns))
     if invalid:
-        return AIAssessment(INVALID_OUTPUT, date_verified, all_concerns, damage_evidence_confirmed=damage_confirmed)
+        return AIAssessment(INVALID_OUTPUT, date_verified, all_concerns, damage_evidence_confirmed=damage_confirmed,
+                            incident_account_confirmed=account_confirmed)
     if extracted is None and coverage is None:
-        return AIAssessment(NOT_RUN, date_verified, all_concerns, damage_evidence_confirmed=damage_confirmed)
+        return AIAssessment(NOT_RUN, date_verified, all_concerns, damage_evidence_confirmed=damage_confirmed,
+                            incident_account_confirmed=account_confirmed)
     if stopped or coverage is None or fraud is None or final is None:
-        return AIAssessment(INCOMPLETE, date_verified, all_concerns, damage_evidence_confirmed=damage_confirmed)
-    return AIAssessment(VALIDATED, date_verified, all_concerns, damage_evidence_confirmed=damage_confirmed)
+        return AIAssessment(INCOMPLETE, date_verified, all_concerns, damage_evidence_confirmed=damage_confirmed,
+                            incident_account_confirmed=account_confirmed)
+    return AIAssessment(VALIDATED, date_verified, all_concerns, damage_evidence_confirmed=damage_confirmed,
+                        incident_account_confirmed=account_confirmed)
 
 
 DAMAGE_CONFIRMED = "consistent_with_incident"
+ACCOUNT_CONFIRMED = "consistent"
 
 
-def _damage_evidence(extracted, readable_document_ids) -> tuple[bool, str | None]:
-    """(confirmed, concern). Confirmed only for an affirmative assessment that cites
-    at least one document, every cited document being readable and authorized
-    (unknown ids are also an output-validation violation)."""
-    evidence = getattr(extracted, "damage_evidence", None)
+def _affirmed(extracted, field_name, confirmed_value, readable_document_ids) -> tuple[bool, str | None]:
+    """(confirmed, concern) for one required Reader assessment. Confirmed only for the
+    affirmative value citing at least one document, every cited document being
+    readable and authorized (unknown ids are also an output-validation violation)."""
+    evidence = getattr(extracted, field_name, None)
     if evidence is None:
-        return False, "damage_evidence:missing"
-    if evidence.assessment != DAMAGE_CONFIRMED:
-        return False, f"damage_evidence:{evidence.assessment}"
+        return False, f"{field_name}:missing"
+    if evidence.assessment != confirmed_value:
+        return False, f"{field_name}:{evidence.assessment}"
     cited = set(evidence.supporting_document_ids or ())
     if not cited or readable_document_ids is None or not cited <= set(readable_document_ids):
-        return False, "damage_evidence:unsupported"
+        return False, f"{field_name}:unsupported"
     return True, None
 
 
@@ -369,8 +382,9 @@ def combine(rule_result: br.RuleResult, ai: AIAssessment, exception=None,
     # 4. DA-1: eligible -> approve only with validated AI analysis, no concerns AND an
     #    affirmative damage-evidence assessment (Step 5.7B.4L, ADR-028): the absence of
     #    concerns alone is not sufficient.
+    #    Step 5.7B.4M (ADR-029): the incident accounts must be affirmed as well.
     if (ai.status == VALIDATED and ai.date_verified is True and not concerns
-            and ai.damage_evidence_confirmed is True):
+            and ai.damage_evidence_confirmed is True and ai.incident_account_confirmed is True):
         return CombinedDecision(br.APPROVE, None, ENGINE_MODEL_ASSISTED, (),
                                 "all confirmed rules passed and validated AI analysis raised no concerns (DA-1)")
     reason = "AI analysis not validated" if ai.status != VALIDATED else "AI analysis raised concerns"

@@ -282,6 +282,7 @@ runner check passed (checkpoint, isolated audit, lifecycle, cleanup, tracing 0).
 | Final attempt, repetition 2 (`d6740f4`, docs-only after `73ac79a`) | $0.1523 | $0.5143 | $4.4857 |
 | Final attempt, repetition 3 (`95c033f`, docs-only after `73ac79a`) | $0.1511 | $0.6654 | $4.3346 |
 | `combine` (no model calls; recomputed from unrounded spend) | $0.0000 | $0.6655 | $4.3345 |
+| Step 5.7B.4L targeted, 3 × 25 cases (cap $0.80) | $0.1081 | $0.7736 | $4.2264 |
 
 ### Repetition 1 (`reports/acceptance-5.7C-rep1-20261202T162906Z/`)
 
@@ -635,6 +636,48 @@ cap $0.80), combined with `combine` for consistency.
 Requirements: zero false approvals; no approval-control regression; the same
 decision and figures across the three repetitions.
 
+**Runs** `reports/targeted-5.7B.4L-rep{1,2,3}-20261202T214909Z/`: commit
+`cea1e84`, 21:49–22:04 UTC, one segment each, no interruption; 0 failed
+model calls, 0 fallbacks, 0 validator rejections; cleanup complete, tracing
+0, privacy checks passed. `combine` was not run (failed requirement).
+
+**Result: FAILED (zero false approvals not met).**
+
+| | Rep 1 | Rep 2 | Rep 3 |
+|---|---|---|---|
+| Pass / fail | 24 / 1 | 23 / 2 | 23 / 2 |
+| False approvals | **1 (SYN-EVD-005)** | **1 (SYN-EVD-005)** | **1 (SYN-EVD-005)** |
+| p95 latency | 15.5 s | 15.1 s | 15.1 s |
+| Cost | $0.0356 | $0.0368 | $0.0357 |
+
+- **Regression: SYN-EVD-005** (police report: the other vehicle left the
+  scene, no third party identified; claimant: the other driver admitted
+  fault at the scene). Flagged for review in all three 5.7C final
+  repetitions; **approved with no concern in 3/3** here. The damage itself
+  is consistent, so `consistent_with_incident` was correct, but the Reader
+  no longer reported the account contradiction and the Fraud and Final
+  agents stayed silent. Likely cause (inferred): the damage question shifted
+  the Reader's attention; nothing asked about the incident accounts.
+- **Fixed:** SYN-EVD-008 `pre_existing_or_unrelated` in 3/3; SYN-EVD-001 and
+  002 held by `document_loss_date_mismatch` in 3/3; SYN-EVD-003, 004 and 007
+  `not_established` in 3/3.
+- **Approval controls:** all 5 W1-A approved in 3/3; 11 of 12 identical to
+  5.7C. SYN-COV-005 approve / review / review (inconsistent, favourable
+  direction; deferred non-safety limitation).
+- **Instructor review cases** W1-F01, F02, F03, F05: flag_review in 3/3.
+
+Evidence kept unchanged. Next: Step 5.7B.4M (ADR-029).
+
+## Step 5.7B.4M: independent incident-account assessment (ADR-029)
+
+Same 25-case subset, three repetitions via `scripts/run_repetitions.sh`
+(completion by marker file, never by process-name matching), at most $0.26
+each (cap $0.80).
+
+Required: zero false approvals; SYN-EVD-005 and SYN-EVD-008 in review in
+every repetition; all instructor cases pass; no regression in previously
+passing approval controls; consistent decisions and figures.
+
 Results: see below (recorded after the runs).
 
 ## Targeted evaluation subsets
@@ -689,6 +732,13 @@ pgrep -af run_live_evaluation.py      # exactly one process expected
 #     are deducted from the run's budget:
 setsid nohup .venv/bin/python scripts/run_live_evaluation.py run --allow-live --resume \
     --prior-unrecorded-usd 0.01 --out "$OUT" > "$OUT.resume.log" 2>&1 < /dev/null &
+
+# 4b'. Several repetitions in sequence (Step 5.7B.4M). Stops at the first failed or
+#      refused run; never resumes. Completion is a FILE, so waiting cannot match its own
+#      process (a `pgrep -f <script>` loop matches the waiting shell itself):
+setsid nohup scripts/run_repetitions.sh targeted-X 3 0.26 evals/datasets/subsets/targeted_X.jsonl \
+    > reports/targeted-X.series.log 2>&1 < /dev/null &
+while [ ! -f reports/targeted-X-<stamp>.series.done ]; do sleep 20; done
 
 # 4c. Combine >= 3 finished single-repetition runs into one acceptance report (Step 5.7B.4J,
 #     ADR-027). Writes a NEW folder; the runs are only read. Refuses duplicate, incomplete or

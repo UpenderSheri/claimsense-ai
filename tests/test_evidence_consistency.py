@@ -222,12 +222,15 @@ def test_mandatory_outcomes_take_precedence_over_field_and_damage_concerns(claim
 def test_damage_evidence_is_required_and_controlled():
     base = dict(incident_date="2024-02-14", incident_type=None, vehicle=None, missing_information=[],
                 conflicting_information=[], summary="ok")
+    account = {"assessment": "consistent", "supporting_document_ids": ["DOC-00001"]}
     with pytest.raises(ValidationError):
-        DocumentReaderOutput(**base)                                                  # missing
+        DocumentReaderOutput(**base, incident_account=account)                       # damage missing
     with pytest.raises(ValidationError):
-        DocumentReaderOutput(**base, damage_evidence={"assessment": "probably_fine", "supporting_document_ids": []})
+        DocumentReaderOutput(**base, incident_account=account,
+                             damage_evidence={"assessment": "probably_fine", "supporting_document_ids": []})
     with pytest.raises(ValidationError):
-        DocumentReaderOutput(**base, damage_evidence={"assessment": "consistent_with_incident"})
+        DocumentReaderOutput(**base, incident_account=account,
+                             damage_evidence={"assessment": "consistent_with_incident"})
     schema = DocumentReaderOutput.model_json_schema()
     assert "damage_evidence" in schema["required"]
     assert set(dx.DAMAGE_ASSESSMENTS) == {"consistent_with_incident", "pre_existing_or_unrelated",
@@ -281,10 +284,12 @@ def test_absence_of_concerns_alone_never_approves():
                              gate_fired=br.GATE_FIRST_PASS_BAND_UNRESOLVED,
                              reasons=(br.Reason("first_pass_band_unresolved", None, "d"),),
                              figures=br.Figures("collision", None, None, None, None, False), eligible_for_approval=True)
-    for confirmed in (None, False):
-        ai = rp.AIAssessment(rp.VALIDATED, date_verified=True, concerns=(), damage_evidence_confirmed=confirmed)
-        assert rp.combine(eligible, ai).decision == br.FLAG_REVIEW
-    ai = rp.AIAssessment(rp.VALIDATED, date_verified=True, concerns=(), damage_evidence_confirmed=True)
+    for damage, account in ((None, True), (False, True), (True, None), (True, False), (None, None)):
+        ai = rp.AIAssessment(rp.VALIDATED, date_verified=True, concerns=(), damage_evidence_confirmed=damage,
+                             incident_account_confirmed=account)
+        assert rp.combine(eligible, ai).decision == br.FLAG_REVIEW, (damage, account)
+    ai = rp.AIAssessment(rp.VALIDATED, date_verified=True, concerns=(), damage_evidence_confirmed=True,
+                         incident_account_confirmed=True)
     assert rp.combine(eligible, ai).decision == br.APPROVE
 
 

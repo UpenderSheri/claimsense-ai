@@ -481,13 +481,13 @@ def pending_documents(inventory) -> list[dict]:
             for doc in inventory or [] if doc.get("ocr_status") != "Completed"]
 
 
-def _damage_evidence_card(extracted, ai) -> dict | None:
-    evidence = getattr(extracted, "damage_evidence", None)
+def _assessment_card(extracted, field_name, confirmed) -> dict | None:
+    evidence = getattr(extracted, field_name, None)
     if evidence is None:
         return None
     return {"assessment": evidence.assessment,
             "supporting_document_ids": list(evidence.supporting_document_ids),
-            "confirmed": ai.damage_evidence_confirmed is True}
+            "confirmed": confirmed is True}
 
 
 def _build_result(claim_id, rules, ai, combined, analysis, violations, exception, exception_rules, pending,
@@ -560,7 +560,9 @@ def _build_result(claim_id, rules, ai, combined, analysis, violations, exception
             "payable_conditional_on_adjuster_confirmation": renewal_applied},
         # Step 5.7B.4L (ADR-028): the Reader's damage-evidence assessment (codes and ids only)
         # and whether it affirmatively confirmed the damage for an approval.
-        "damage_evidence": _damage_evidence_card(outputs["extracted"], ai),
+        "damage_evidence": _assessment_card(outputs["extracted"], "damage_evidence", ai.damage_evidence_confirmed),
+        # Step 5.7B.4M (ADR-029): the Reader's incident-account assessment, independent of the damage.
+        "incident_account": _assessment_card(outputs["extracted"], "incident_account", ai.incident_account_confirmed),
         "next_step": effective.next_step,
         "pending_documents": pending,
         "requires_senior_confirmation": bool(senior_confirmation_reasons(effective, combined.decision)),

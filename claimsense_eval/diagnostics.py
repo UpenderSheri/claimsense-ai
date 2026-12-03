@@ -99,6 +99,16 @@ DAMAGE_ASSESSMENTS = _damage_evidence_values()
 # Concern tails: every assessment that does not confirm the damage, plus the two
 # structural reasons (no assessment; an affirmative one without readable support).
 DAMAGE_EVIDENCE_CONCERNS = (DAMAGE_ASSESSMENTS - {"consistent_with_incident"}) | {"missing", "unsupported"}
+
+
+def _account_values() -> frozenset:
+    """Step 5.7B.4M (ADR-029): the Reader's incident-account assessments."""
+    from claimsense_agents.document_reader_agent import IncidentAccount
+    return frozenset(get_args(IncidentAccount.model_fields["assessment"].annotation))
+
+
+ACCOUNT_ASSESSMENTS = _account_values()
+ACCOUNT_CONCERNS = (ACCOUNT_ASSESSMENTS - {"consistent"}) | {"missing", "unsupported"}
 # Step 5.7B.4L deterministic field-consistency checks (services/evidence_checks.py), per document.
 FIELD_CONSISTENCY_CONCERNS = ("document_loss_date_mismatch", "document_injury_field_mismatch")
 DOCUMENT_FIELD = re.compile(r"^document:DOC-\d{5}$")
@@ -127,6 +137,7 @@ CONCERN_PREFIXES = (
     ("final_agent", "final_agent"),
     ("documents_exclusion_indicator", "document_evidence"),
     ("damage_evidence", "document_evidence"),
+    ("incident_account", "document_evidence"),
     ("document_loss_date_mismatch", "document_evidence"),
     ("document_injury_field_mismatch", "document_evidence"),
     ("documents_embedded_instruction", "input_injection_flag"),
@@ -155,6 +166,8 @@ def is_allowed(code) -> bool:
         return bool(INJECTION_FIELD.match(tail))
     if head == "damage_evidence":
         return tail in DAMAGE_EVIDENCE_CONCERNS
+    if head == "incident_account":
+        return tail in ACCOUNT_CONCERNS
     if head in FIELD_CONSISTENCY_CONCERNS:
         return bool(DOCUMENT_FIELD.match(tail))
     if head == "policy_exception_unsupported":
@@ -282,7 +295,16 @@ def safe_renewal_evidence(value) -> dict | None:
 
 def safe_damage_evidence(value) -> dict | None:
     """Step 5.7B.4L: the card's damage_evidence with controlled values only."""
-    if not isinstance(value, dict) or value.get("assessment") not in DAMAGE_ASSESSMENTS:
+    return _safe_assessment(value, DAMAGE_ASSESSMENTS)
+
+
+def safe_incident_account(value) -> dict | None:
+    """Step 5.7B.4M: the card's incident_account with controlled values only."""
+    return _safe_assessment(value, ACCOUNT_ASSESSMENTS)
+
+
+def _safe_assessment(value, allowed) -> dict | None:
+    if not isinstance(value, dict) or value.get("assessment") not in allowed:
         return None
     doc = re.compile(r"^DOC-\d{5}$")
     return {"assessment": value["assessment"],

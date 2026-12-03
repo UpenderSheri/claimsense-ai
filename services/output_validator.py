@@ -278,9 +278,10 @@ def validate_outputs(ctx: ValidationContext, *, extracted=None, coverage=None, f
         if agent == "document_reader":         # Step 5.7B.4B: indicators must cite this claim's documents
             cited = [item.document_id for item in [*(getattr(output, "exclusion_indicators", None) or []),
                                                     *(getattr(output, "embedded_instructions", None) or [])]]
-            # Step 5.7B.4L (ADR-028): so must the damage-evidence assessment.
-            evidence = getattr(output, "damage_evidence", None)
-            cited += list(getattr(evidence, "supporting_document_ids", None) or [])
+            # Step 5.7B.4L/M (ADR-028, ADR-029): so must the damage and incident-account assessments.
+            for field_name in ("incident_account", "damage_evidence"):
+                evidence = getattr(output, field_name, None)
+                cited += list(getattr(evidence, "supporting_document_ids", None) or [])
             for document_id in dict.fromkeys(cited):
                 if document_id not in ctx.document_ids:
                     violations.append(Violation("unknown_document_id", agent,
