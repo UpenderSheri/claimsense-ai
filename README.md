@@ -305,7 +305,7 @@ names, VINs, claim text, JWTs, Argon2 hashes, API keys and known secrets
 OPENAI_API_KEY=test-key-not-real OPENAI_BASE_URL=http://127.0.0.1:9 python -m pytest tests/ -q
 ```
 
-**1914 passed** (GitHub Codespaces, Python 3.14; Step 5.7B.4M). Tests create their own
+**1929 passed** (GitHub Codespaces, Python 3.14; Step 5.7B.4N). Tests create their own
 temporary JWT secrets, credentials and audit files; agents and RAG are mocked;
 the OpenAI variables above make any unmocked call fail locally. Coverage
 includes: 401 cases (missing, expired, forged, `alg: none`, wrong issuer),

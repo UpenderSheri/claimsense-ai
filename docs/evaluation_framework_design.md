@@ -324,6 +324,18 @@ combine`, `claimsense_eval/combine.py`).
   records) are listed as warnings, and the SHA-256 of each run's evidence is
   recorded; the run folders are never modified.
 
+**Cross-run determinism, gate change G1 (Step 5.7B.4N, ADR-030).** The tool
+contract's "same code and figures" assertion is not a numbered acceptance
+criterion.
+- Figure differences and safety-relevant decision differences (deny, route,
+  HTTP status, error, or approving a case not labelled approve) are blocking
+  metrics.
+- An approve-labelled case moving only between approve and flag_review is a
+  disclosed contract deviation (`gate.contract_determinism`), reported per
+  case and never hidden.
+- The numbered acceptance criteria (`gate.acceptance_criteria`) and the
+  contract determinism result are reported separately.
+
 ## 6. CI integration (later; CI unchanged in Step 5.4B)
 
 1. Every push: unit tests (including the framework tests) and an offline

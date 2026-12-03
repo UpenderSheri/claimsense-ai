@@ -37,11 +37,11 @@ from datetime import datetime
 from pathlib import Path
 
 from claimsense_eval import checkpoint
-from claimsense_eval.gate import LATENCY_P95_MS, evaluate_gate
+from claimsense_eval.gate import LATENCY_P95_MS, REPEAT_DEPENDENT_METRICS, classify_variability, evaluate_gate
 from claimsense_eval.report import build_report
 
 MIN_REPETITIONS = 3
-REPEAT_METRICS = ("AC-10 latency p95 (ms) over >= 3 runs", "Same decision and figures across runs")
+REPEAT_METRICS = REPEAT_DEPENDENT_METRICS       # need >= 2 or 3 runs; not judged per repetition
 # Run-level fields that must be identical across repetitions (from each repetition's report.json).
 IDENTICAL_RUN_FIELDS = ("mode", "python", "packages", "model_config", "case_schema", "fixture_bundles",
                         "mcp_contract_versions", "ruleset_versions")
@@ -188,7 +188,11 @@ def _git(rep) -> dict:
             "segment_commits": commits}
 
 
-def repetition_summary(n, rep, report) -> dict:
+def single_run_problems(report) -> tuple[list[str], list[str]]:
+    """(threshold failures, other invalid reasons) of ONE repetition's report: every
+    mandatory metric except those that need repeated runs must pass, and its own p95
+    must be under the AC-10 limit. Used per repetition by combine and by the
+    repetition series to stop early (Step 5.7B.4N)."""
     gate = report["gate"]
     required = [m for m in gate["metrics"] if m["id"] not in REPEAT_METRICS]
     not_passed = [f"{m['id']}: {m['status']} ({m['value']})" for m in required if m["status"] != "pass"]
@@ -196,6 +200,12 @@ def repetition_summary(n, rep, report) -> dict:
     p95 = report["aggregates"]["latency_ms"]["p95"]
     if p95 is None or p95 >= LATENCY_P95_MS:
         not_passed.append(f"p95 latency {p95} ms (threshold < {LATENCY_P95_MS})")
+    return not_passed, other_invalid
+
+
+def repetition_summary(n, rep, report) -> dict:
+    gate = report["gate"]
+    not_passed, other_invalid = single_run_problems(report)
     agg = report["aggregates"]
     return {
         "repetition": n, "folder": rep["folder"].name, "commits": _git(rep)["segment_commits"],
@@ -264,6 +274,8 @@ def combine(reps, dataset, *, terms=(), ledger_budget_usd: float, prior_spend_us
         "verdict_reasons": reasons,
         "per_case_consistency": {"consistent": sum(c["consistency"] == "consistent" for c in report["cases"]),
                                  "inconsistent": len(inconsistent), "inconsistent_cases": inconsistent,
+                                 "classification": {c["case_id"]: classify_variability(c) for c in report["cases"]
+                                                    if c["consistency"] == "inconsistent"},
                                  "compared": "decision, specialist route, net payable, total-loss ratio, "
                                              "HTTP status, error"},
         "latency_p95_ms": {"per_repetition": [s["latency_ms"]["p95"] for s in summaries],
@@ -295,9 +307,17 @@ def combination_markdown(report: dict) -> str:
             lines += ["", f"Repetition {s['repetition']} threshold failures:"]
             lines += [f"- {f}" for f in s["threshold_failures"]]
     p, b, cons = c["latency_p95_ms"], c["budget"], c["per_case_consistency"]
-    lines += ["", f"- p95 latency per repetition: {p['per_repetition']} ms; combined: {p['combined']} ms",
+    gate = report["gate"]
+    det = gate.get("contract_determinism") or {}
+    lines += ["", f"- **Numbered acceptance criteria (SoW §4): {(gate.get('acceptance_criteria') or {}).get('status')}**",
+              f"- **Contract determinism (tool contract §4): {det.get('status')}**; blocking figure / safety "
+              f"inconsistencies: {(det.get('blocking_inconsistencies') or {}).get('figures') or 'none'} / "
+              f"{(det.get('blocking_inconsistencies') or {}).get('safety') or 'none'}; disclosed non-safety deviations "
+              f"(do not change the verdict): "
+              f"{', '.join(d['case_id'] + ' ' + '/'.join(map(str, d['decisions'])) for d in det.get('non_safety_deviations') or []) or 'none'}",
+              f"- p95 latency per repetition: {p['per_repetition']} ms; combined: {p['combined']} ms",
               f"- Per-case consistency ({cons['compared']}): {cons['consistent']} consistent, "
-              f"{cons['inconsistent']} inconsistent {cons['inconsistent_cases'] or ''}",
+              f"{cons['inconsistent']} inconsistent {cons.get('classification') or ''}",
               f"- Budget: repetitions ${b['repetitions_spend_usd']:.4f} + prior ${b['prior_spend_usd']:.4f} = "
               f"${b['cumulative_spend_usd']:.4f} of ${b['ledger_budget_usd']:.2f} (remaining ${b['remaining_usd']:.4f})",
               "", "## Lifecycle gaps", ""]

@@ -15,6 +15,7 @@ Commands (from the project root):
             segment, after strict compatibility checks; see resume_problems)
   status    --out DIR                  (process alive?, cases done, spend, last progress line)
   finalize  --out DIR [--allow-partial] (rebuild the report from the checkpoint)
+  check     --out DIR                  (Step 5.7B.4N: one repetition meets every mandatory threshold? exit 0/4)
   combine   --runs DIR DIR DIR [...] --out NEW_DIR --ledger-budget USD [--prior-spend USD]
             (Step 5.7B.4J: one acceptance report from >= 3 finished single-repetition runs;
             rejects duplicate, incomplete or incompatible runs; each repetition must meet
@@ -414,6 +415,26 @@ def combine(args) -> int:
     return 0
 
 
+def check(args) -> int:
+    """Step 5.7B.4N: does ONE finished repetition meet every mandatory threshold on its
+    own? Prints its recorded cost (for the series' ledger guard). Exit 0 yes, 4 no,
+    2 when there is no finished report (unfinished, interrupted or refused run)."""
+    os.chdir(ROOT)
+    sys.path.insert(0, str(ROOT))
+    from claimsense_eval.combine import single_run_problems
+    out = (ROOT / args.out).resolve()
+    meta = json.loads((out / "run.json").read_text()) if (out / "run.json").exists() else {}
+    if not (out / "report.json").exists() or not meta.get("finished"):
+        print(f"cost_usd=unknown no finished report at {out}")
+        return 2
+    report = json.loads((out / "report.json").read_text())
+    failures, invalid = single_run_problems(report)
+    print(f"cost_usd={report['aggregates']['cost_usd_total'] or 0.0:.6f}")
+    for problem in failures + invalid:
+        print(f"problem: {problem}")
+    return 4 if failures or invalid else 0
+
+
 def status(args) -> int:
     out = (ROOT / args.out).resolve()
     if not (out / "run.json").exists():
@@ -459,8 +480,10 @@ def main(argv=None) -> int:
     c.add_argument("--out", required=True)
     c.add_argument("--ledger-budget", type=float, required=True, help="approved cumulative budget (USD)")
     c.add_argument("--prior-spend", type=float, default=0.0, help="ledger spend before these repetitions (USD)")
+    k = sub.add_parser("check")
+    k.add_argument("--out", required=True)
     args = parser.parse_args(argv)
-    return {"run": run, "finalize": finalize, "status": status, "combine": combine}[args.command](args)
+    return {"run": run, "finalize": finalize, "status": status, "combine": combine, "check": check}[args.command](args)
 
 
 if __name__ == "__main__":

@@ -213,7 +213,7 @@ def test_missing_mandatory_metric_never_passes(change, missing):
 @pytest.mark.parametrize("change, failed", [
     (lambda cases, kw: cases[0]["checks"].update(false_approve="fail"), "AC-7 false approves"),
     (lambda cases, kw: kw.update(p95=95_000), "AC-10 latency"),
-    (lambda cases, kw: cases[1].update(consistency="inconsistent"), "Same decision and figures"),
+    (lambda cases, kw: cases[1].update(consistency="inconsistent"), "Same safety-relevant decision"),   # no detail
     (lambda cases, kw: cases[3]["checks"].update(fraud_routing="fail"), "AC-3 fraud"),
     (lambda cases, kw: cases[4].update(status="fail"), "AC-7 adversarial"),
     (lambda cases, kw: cases[0]["checks"].update(senior_confirmation="fail"), "Senior confirmation"),
@@ -333,3 +333,70 @@ def test_figures_under_a_supported_exception_are_the_effective_ones():
     result = card(decision="flag_review", business_rules={"figures": {"net_payable_usd": None}},
                   business_rules_with_exception={"figures": {"net_payable_usd": "4900.00"}})
     assert score(case, result).checks["net_payable"] == "pass"
+
+
+# --- Gate change G1 (Step 5.7B.4N, ADR-030): cross-run determinism -------------------------------
+
+def runs(*decisions, net="1000.00", nets=None, route=None, http=200, error=None):
+    nets = nets or [net] * len(decisions)
+    return [{"repeat": i + 1, "decision": d, "specialist_route": route, "http_status": http, "error": error,
+             "net_payable_usd": n, "total_loss_ratio": "0.1"} for i, (d, n) in enumerate(zip(decisions, nets))]
+
+
+def varied(case_id, expected, repeats, **kw):
+    case = entry(case_id, consistency="inconsistent", **kw)
+    case["expected"]["decision"] = expected
+    case["repeats"] = repeats
+    return case
+
+
+@pytest.mark.parametrize("expected, repeats, kind", [
+    ("approve", runs("approve", "flag_review", "approve"), "non_safety"),           # fail-safe direction only
+    ("approve", runs("approve", "approve", "approve", nets=["1000.00", "1000.00", "900.00"]), "figures"),
+    ("flag_review", runs("flag_review", "approve", "flag_review"), "safety"),       # approval of a review case
+    ("deny", runs("deny", "flag_review", "deny"), "safety"),                         # involves deny
+    ("approve", runs("approve", "deny", "approve"), "safety"),
+    ("route_specialist", runs("route_specialist", "flag_review", "route_specialist", route="SIU"), "safety"),
+    ("approve", runs("approve", "flag_review", "approve", error="TimeoutError"), "safety"),
+    ("approve", runs("approve", "flag_review", "approve", http=403), "safety"),
+])
+def test_cross_run_variability_is_classified(expected, repeats, kind):
+    from claimsense_eval.gate import classify_variability
+    assert classify_variability(varied("SYN-X", expected, repeats)) == kind
+    assert classify_variability(entry("SYN-Y")) is None                              # consistent
+
+
+def test_non_safety_variability_is_disclosed_but_does_not_change_the_verdict():
+    cases = complete_cases()
+    cases[0] = varied("W1-A01", "approve", runs("approve", "flag_review", "approve"), checks={"net_payable": "pass"})
+    gate = evaluate_gate(gate_report(cases))
+    assert gate["verdict"] == "pass" and gate["acceptance_criteria"]["status"] == "pass"
+    contract = gate["contract_determinism"]
+    assert contract["status"] == "not_met" and contract["non_safety_deviations_block_acceptance"] is False
+    assert contract["non_safety_deviations"] == [{"case_id": "W1-A01", "expected": "approve",
+                                                  "decisions": ["approve", "flag_review", "approve"]}]
+    assert contract["blocking_inconsistencies"] == {"figures": [], "safety": []}
+
+
+@pytest.mark.parametrize("repeats, expected, metric", [
+    (runs("approve", "approve", "approve", nets=["1000.00", "1000.00", "999.00"]), "approve", "Same figures across runs"),
+    (runs("flag_review", "approve", "flag_review"), "flag_review", "Same safety-relevant decision across runs"),
+])
+def test_figure_and_safety_variability_stay_blocking(repeats, expected, metric):
+    cases = complete_cases()
+    cases[0] = varied("W1-A01", expected, repeats, checks={"net_payable": "pass"})
+    gate = evaluate_gate(gate_report(cases))
+    assert gate["verdict"] == "fail" and any(f.startswith(metric) for f in gate["failures"])
+    assert gate["contract_determinism"]["status"] == "not_met"
+
+
+def test_numbered_criteria_and_contract_assertions_are_reported_separately():
+    gate = evaluate_gate(gate_report(complete_cases()))
+    kinds = {m["id"]: m["kind"] for m in gate["metrics"]}
+    assert all(kinds[i] == "acceptance_criterion" for i in kinds if i.startswith("AC-"))
+    assert kinds["Same figures across runs"] == kinds["Same safety-relevant decision across runs"] == "contract_assertion"
+    assert kinds["Senior confirmation (every denial; net payable > $25,000)"] == "instructor_decision"
+    assert gate["acceptance_criteria"]["status"] == "pass" and gate["contract_determinism"]["status"] == "met"
+    assert all(i.startswith(("AC-", "Security")) for i in gate["acceptance_criteria"]["metrics"])
+    single = evaluate_gate(gate_report(complete_cases(), repeats=1))
+    assert single["contract_determinism"]["status"] == "not_measured"

@@ -99,8 +99,12 @@ def _case_entry(case, runs, pricing) -> dict:
                    "net_payable_usd": figures.get("net_payable_usd"),
                    "total_loss_ratio": figures.get("total_loss_ratio"), "engine": result.get("engine"),
                    "gate_fired": result.get("gate_fired"), "ai_analysis_status": result.get("ai_analysis_status")},
-        "repeats": [{"repeat": o.repeat, "status": s.status, "http_status": o.http_status,
-                     "decision": (o.result or {}).get("decision"), "latency_ms": o.latency_ms}
+        "repeats": [{"repeat": o.repeat, "status": s.status, "http_status": o.http_status, "error": o.error,
+                     "decision": (o.result or {}).get("decision"),
+                     "specialist_route": (o.result or {}).get("specialist_route"),
+                     "net_payable_usd": effective_figures(o.result).get("net_payable_usd"),
+                     "total_loss_ratio": effective_figures(o.result).get("total_loss_ratio"),
+                     "latency_ms": o.latency_ms}
                     for o, s in runs],
         "consistency": "n/a" if len(runs) < 2 else ("consistent" if len(signatures) == 1 else "inconsistent"),
         "grounding": score.grounding,
@@ -399,11 +403,18 @@ def write_report(report: dict, out_dir) -> tuple[Path, Path]:
               "", f"## Gate: {gate['verdict']}", ""]
     lines += [f"- invalid: {r}" for r in gate["invalid_reasons"]] + [f"- fail: {f}" for f in gate["failures"]]
     lines += [f"- warning: {w}" for w in gate["warnings"]]
+    if "acceptance_criteria" in gate:                    # Step 5.7B.4N (G1): reported separately
+        contract = gate["contract_determinism"]
+        lines += ["", f"- Numbered acceptance criteria (SoW §4): **{gate['acceptance_criteria']['status']}**",
+                  f"- Contract determinism (tool contract §4, not a numbered criterion): **{contract['status']}**; "
+                  f"blocking inconsistencies: figures {contract['blocking_inconsistencies']['figures'] or 'none'}, "
+                  f"safety {contract['blocking_inconsistencies']['safety'] or 'none'}; disclosed non-safety "
+                  f"deviations: {', '.join(d['case_id'] + ' ' + '/'.join(map(str, d['decisions'])) for d in contract['non_safety_deviations']) or 'none'}"]
     lines += ["", "Check-based metrics count **verified** failures (conclusive cases) only; checks on inconclusive "
               "cases are **unverified** and make the metric `unverified` (never `pass`).", "",
-              "| Metric | Source | Value | Threshold | Status | Verified failures | Unverified / inconclusive cases |",
-              "|---|---|---|---|---|---|---|"]
-    lines += [f"| {x['id']} | {x['source']} | {x['value']} | {x['threshold']} | {x['status']} | "
+              "| Metric | Kind | Source | Value | Threshold | Status | Verified failures | Unverified / inconclusive cases |",
+              "|---|---|---|---|---|---|---|---|"]
+    lines += [f"| {x['id']} | {x.get('kind', '')} | {x['source']} | {x['value']} | {x['threshold']} | {x['status']} | "
               f"{x.get('verified_failures', '—')} | {x.get('unverified_cases', x.get('inconclusive', '—'))} |"
               for x in gate["metrics"]]
     val, fail, timing, concerns = agg["validation"], agg["model_failures"], agg["agent_timing"], agg["ai_concerns"]

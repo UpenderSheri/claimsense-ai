@@ -294,3 +294,48 @@ def other_model(out):
         for call in ((r.get("result") or {}).get("model_execution") or {}).get("calls") or []:
             call["requested_model"] = "gpt-4o"
     write_records(out, records)
+
+
+# --- Step 5.7B.4N: G1 classification in combined reports; single-run check; ledger guard ---------
+
+def test_combined_report_classifies_approve_to_review_variability_as_non_safety(runs, tmp_path, gate):
+    from claimsense_eval.gate import evaluate_gate as real_gate
+    def to_review(n, out):
+        if n == 2:
+            records = records_of(out)
+            records[0]["result"] = {**(records[0]["result"] or {}), "decision": "flag_review"}
+            write_records(out, records)
+    dataset, folders = prepared(runs, tmp_path, to_review)
+    report = combined(dataset, folders)
+    first = dataset.cases[0]
+    cls = report["combination"]["per_case_consistency"]["classification"]
+    expected_kind = "non_safety" if first.expectations.decision == "approve" else "safety"
+    assert cls == {first.case_id: expected_kind}
+    contract = real_gate(report)["contract_determinism"]
+    assert contract["status"] == "not_met"
+
+
+def test_check_reports_cost_and_mandatory_problems(runs):
+    _, _, folders = runs
+    done = cli("check", "--out", str(folders[0]))
+    assert done.returncode == 4 and done.stdout.startswith("cost_usd=")           # simulated: not a live run
+    assert "problem:" in done.stdout
+    missing = cli("check", "--out", str(folders[0].parent / "no-such-run"))
+    assert missing.returncode == 2 and "cost_usd=unknown" in missing.stdout
+
+
+def test_series_ledger_guard_refuses_a_repetition_whose_cap_exceeds_the_remaining_ledger():
+    import glob
+    prefix = "pytest-ledger-guard"
+    try:
+        done = subprocess.run(["bash", str(ROOT / "scripts" / "run_repetitions.sh"), prefix, "3", "1.60",
+                               "evals/datasets/acceptance_150.jsonl", "1.00"],
+                              cwd=ROOT, capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0
+        marker = glob.glob(str(ROOT / "reports" / f"{prefix}-*.series.done"))
+        text = Path(marker[0]).read_text()
+        assert text.startswith("exit=3 completed=0 spent=0") and "ledger_guard:cap_1.60_exceeds_remaining_1.000000" in text
+        assert not glob.glob(str(ROOT / "reports" / f"{prefix}-rep*"))              # nothing was started
+    finally:
+        for f in glob.glob(str(ROOT / "reports" / f"{prefix}-*")):
+            Path(f).unlink()

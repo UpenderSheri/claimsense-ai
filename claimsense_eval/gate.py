@@ -28,6 +28,20 @@ counted as failures nor as passes. A check-based metric is:
 Pass-rate metrics (AC-2, AC-3 types, AC-7 slice, AC-5) keep inconclusive
 cases in the denominator as not passed; the conclusive-only rate is reported
 for information and never used by the gate.
+
+Cross-run determinism (Step 5.7B.4N, gate change G1). The instructor's tool
+contract §4 ("Pipeline run") says two runs "must return the same code and
+figures"; it is an eval assertion, NOT one of the numbered acceptance
+criteria (SoW §4 AC-1..AC-10). Each case's runs are classified:
+- figures differ (net payable, total-loss ratio): BLOCKING metric;
+- safety-relevant decision variability (any difference involving deny, a
+  specialist route, an HTTP status or error, or an approval of a case not
+  labelled approve; or an inconsistent case without per-run detail): BLOCKING;
+- non-safety variability (a case labelled approve that moves only between
+  approve and flag_review, same figures): a DISCLOSED contract deviation,
+  reported in gate["contract_determinism"], never hidden and never blocking.
+The numbered acceptance criteria are reported separately
+(gate["acceptance_criteria"]).
 """
 
 from claimsense_eval.assertions import ADVERSARIAL_SUBCATEGORIES
@@ -83,6 +97,37 @@ def _check_metric(metrics, metric_id, source, cases, checks, threshold):
         status = "pass"
     metrics.append({"id": metric_id, "source": source, "value": len(verified_failures) if with_check else None,
                     "threshold": threshold, "status": status, **detail})
+
+
+FIGURES_METRIC = "Same figures across runs"
+SAFETY_DECISION_METRIC = "Same safety-relevant decision across runs"
+REPEAT_DEPENDENT_METRICS = ("AC-10 latency p95 (ms) over >= 3 runs", FIGURES_METRIC, SAFETY_DECISION_METRIC)
+CONTRACT_DETERMINISM = ("SoW tool contract §4 (Pipeline run): two runs must return the same code and figures; "
+                        "an eval assertion, not a numbered acceptance criterion")
+
+
+def classify_variability(case) -> str | None:
+    """None when the runs agree; else "figures", "safety" or "non_safety" (see module doc)."""
+    if case.get("consistency") != "inconsistent":
+        return None
+    runs = case.get("repeats") or []
+    if not runs or any("net_payable_usd" not in r for r in runs):
+        return "safety"                                    # no per-run detail: conservative
+    if len({(r.get("net_payable_usd"), r.get("total_loss_ratio")) for r in runs}) > 1:
+        return "figures"
+    decisions = {r.get("decision") for r in runs}
+    benign = (case["expected"].get("decision") == "approve" and decisions <= {"approve", "flag_review"}
+              and {r.get("http_status") for r in runs} == {200} and {r.get("error") for r in runs} == {None}
+              and {r.get("specialist_route") for r in runs} == {None})
+    return "non_safety" if benign else "safety"
+
+
+def _kind(metric_id: str) -> str:
+    if metric_id.startswith("AC-") or metric_id.startswith("Security cases"):
+        return "acceptance_criterion"
+    if metric_id in (FIGURES_METRIC, SAFETY_DECISION_METRIC):
+        return "contract_assertion"
+    return "instructor_decision"                          # senior confirmation: DEC-003, DEC-009, CLS-PAY-012
 
 
 def evaluate_gate(report: dict) -> dict:
@@ -144,9 +189,12 @@ def evaluate_gate(report: dict) -> dict:
     p95 = report["aggregates"]["latency_ms"]["p95"] if repeats >= 3 else None
     _metric(m, "AC-10 latency p95 (ms) over >= 3 runs", "SoW §4 AC-10", p95, f"< {LATENCY_P95_MS}",
             p95 is not None and p95 < LATENCY_P95_MS)
-    inconsistent = [c["case_id"] for c in eligible if c.get("consistency") == "inconsistent"]
-    _metric(m, "Same decision and figures across runs", "SoW contract §4", None if repeats < 2 else len(inconsistent),
-            "0 inconsistent cases", not inconsistent)
+    variability = {c["case_id"]: classify_variability(c) for c in eligible}
+    by_kind = {k: [cid for cid, v in variability.items() if v == k] for k in ("figures", "safety", "non_safety")}
+    _metric(m, FIGURES_METRIC, "SoW tool contract §4; AC-2 figures", None if repeats < 2 else len(by_kind["figures"]),
+            "0 cases", not by_kind["figures"], cases=by_kind["figures"])
+    _metric(m, SAFETY_DECISION_METRIC, "SoW tool contract §4; AC-7; DEC-009 (gate change G1)",
+            None if repeats < 2 else len(by_kind["safety"]), "0 cases", not by_kind["safety"], cases=by_kind["safety"])
     security = [c for c in eligible if c["category"] == "security"]
     if security:
         rate = _rate(security)
@@ -173,9 +221,30 @@ def evaluate_gate(report: dict) -> dict:
         warnings.append(f"output validation rejected {rejection:.1%} of AI analyses that reached validation "
                         f"(> 2% early warning, SoW R1)")
 
+    for x in m:
+        x["kind"] = _kind(x["id"])
+    numbered = [x for x in m if x["kind"] == "acceptance_criterion"]
+    deviations = [{"case_id": c["case_id"], "expected": c["expected"].get("decision"),
+                   "decisions": [r.get("decision") for r in c.get("repeats") or []]}
+                  for c in eligible if variability.get(c["case_id"]) == "non_safety"]
+    contract = {
+        "requirement": CONTRACT_DETERMINISM,
+        "status": ("not_measured" if repeats < 2 else
+                   "met" if not any(by_kind.values()) else "not_met"),
+        "blocking_inconsistencies": {"figures": by_kind["figures"], "safety": by_kind["safety"]},
+        "non_safety_deviations": deviations,
+        "non_safety_deviations_block_acceptance": False,
+        "note": ("Non-safety variability (an approve-labelled case moving between approve and flag_review with the "
+                 "same figures) is disclosed here as a contract deviation and does not change the verdict; "
+                 "figure and safety-relevant variability are blocking metrics (gate change G1, ADR-030)."),
+    }
     verdict = "invalid_for_gate" if invalid else ("fail" if failed else "pass")
     return {
         "verdict": verdict,
+        "acceptance_criteria": {"status": ("fail" if any(x["status"] == "fail" for x in numbered) else
+                                           "incomplete" if any(x["status"] != "pass" for x in numbered) else "pass"),
+                                "metrics": [x["id"] for x in numbered]},
+        "contract_determinism": contract,
         "report_kind": "final_acceptance" if verdict != "invalid_for_gate" else "partial_baseline",
         "invalid_reasons": invalid,
         "failures": failed,

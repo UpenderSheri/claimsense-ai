@@ -716,6 +716,31 @@ completed=3`; 0 failed model calls, 0 fallbacks; cleanup complete, tracing
 **Status: requirements not fully met; no full acceptance run.** Awaiting a
 decision on G-30.
 
+## Step 5.7C final acceptance (frozen configuration, Step 5.7B.4N)
+
+**Frozen:**
+- application commit `4fb3b48` (ADR-027, 028, 029); after it, documentation
+  commits and the evaluation-tooling commit for G1 and the ledger guard
+  (ADR-030), which is the run commit
+- dataset `acceptance_150.jsonl` (`66eead89…`), labels unchanged; fixtures
+  `bbb87ba1…`, `74a5dc26…`
+- `gpt-4o-mini-2024-07-18` at temperature 0, `text-embedding-3-small`;
+  pricing `openai-2026-11-27`; Python 3.14.2, openai 3.19.0, openai-agents
+  0.22.3
+- gate: every numbered acceptance criterion and the mandatory thresholds
+  unchanged; G1 for cross-run determinism
+
+**Known limitations going in:** G-30 (validator false positive, fail-safe),
+G-32 (SYN-COV-005 unnecessary review), G-31 (narrative evidence judged by the
+agents).
+
+**Execution:** `scripts/run_repetitions.sh acceptance-5.7C-frozen 3 1.60
+evals/datasets/acceptance_150.jsonl 4.1091`. It stops on a mandatory
+threshold failure, an unfinished run or the ledger guard; then `combine
+--ledger-budget 5.00 --prior-spend 0.8909`.
+
+Results: see below (recorded after the runs).
+
 ## Targeted evaluation subsets
 
 `evals/datasets/subsets/*.jsonl` hold verbatim lines of `acceptance_150.jsonl`
@@ -769,10 +794,11 @@ pgrep -af run_live_evaluation.py      # exactly one process expected
 setsid nohup .venv/bin/python scripts/run_live_evaluation.py run --allow-live --resume \
     --prior-unrecorded-usd 0.01 --out "$OUT" > "$OUT.resume.log" 2>&1 < /dev/null &
 
-# 4b'. Several repetitions in sequence (Step 5.7B.4M). Stops at the first failed or
-#      refused run; never resumes. Completion is a FILE, so waiting cannot match its own
-#      process (a `pgrep -f <script>` loop matches the waiting shell itself):
-setsid nohup scripts/run_repetitions.sh targeted-X 3 0.26 evals/datasets/subsets/targeted_X.jsonl \
+# 4b'. Several repetitions in sequence (Steps 5.7B.4M/N). Stops at a refused or unfinished
+#      run, a repetition that misses a mandatory threshold, or when the next cap would exceed
+#      the remaining ledger (last argument); never resumes. Completion is a FILE, so waiting
+#      cannot match its own process (a `pgrep -f <script>` loop matches the waiting shell):
+setsid nohup scripts/run_repetitions.sh targeted-X 3 0.26 evals/datasets/subsets/targeted_X.jsonl 4.1091 \
     > reports/targeted-X.series.log 2>&1 < /dev/null &
 while [ ! -f reports/targeted-X-<stamp>.series.done ]; do sleep 20; done
 
