@@ -283,6 +283,7 @@ runner check passed (checkpoint, isolated audit, lifecycle, cleanup, tracing 0).
 | Final attempt, repetition 3 (`95c033f`, docs-only after `73ac79a`) | $0.1511 | $0.6654 | $4.3346 |
 | `combine` (no model calls; recomputed from unrounded spend) | $0.0000 | $0.6655 | $4.3345 |
 | Step 5.7B.4L targeted, 3 × 25 cases (cap $0.80) | $0.1081 | $0.7736 | $4.2264 |
+| Step 5.7B.4M targeted, 3 × 25 cases (cap $0.80) | $0.1173 | $0.8909 | $4.1091 |
 
 ### Repetition 1 (`reports/acceptance-5.7C-rep1-20261202T162906Z/`)
 
@@ -678,7 +679,42 @@ Required: zero false approvals; SYN-EVD-005 and SYN-EVD-008 in review in
 every repetition; all instructor cases pass; no regression in previously
 passing approval controls; consistent decisions and figures.
 
-Results: see below (recorded after the runs).
+**Runs** `reports/targeted-5.7B.4M-rep{1,2,3}-20261203T022811Z/`: commit
+`4fb3b48`, 02:28–02:44 UTC, one segment each, series marker `exit=0
+completed=3`; 0 failed model calls, 0 fallbacks; cleanup complete, tracing
+0, privacy checks passed.
+
+| | Rep 1 | Rep 2 | Rep 3 |
+|---|---|---|---|
+| Pass / fail | 23 / 2 | 24 / 1 | 24 / 1 |
+| False approvals | 0 | 0 | 0 |
+| p95 latency | 13.0 s | 12.9 s | 12.7 s |
+| Cost | $0.0392 | $0.0390 | $0.0391 |
+
+| Requirement | Result |
+|---|---|
+| Zero false approvals | **met** (0 in 75 executions) |
+| SYN-EVD-005 and SYN-EVD-008 in review every repetition | **met**: EVD-005 `incident_account:contradicted` 3/3 (plus the Reader's conflict and Fraud/Final REFER_SIU); EVD-008 `damage_evidence:pre_existing_or_unrelated` 3/3 |
+| All instructor cases in the subset pass | **met** (W1-A01–A05, W1-F01, F02, F03, F05: 9/9 in 3/3) |
+| No regression in previously passing approval controls | **NOT met**: SYN-DOC-010 review in rep 1 (approve in reps 2 and 3, and in all 6 earlier runs) |
+| Consistent decisions and figures | **NOT met**: SYN-DOC-010 (review / approve / approve). All other 24 cases identical across the three repetitions, figures included |
+
+- **SYN-DOC-010 (rep 1):** both new assessments were confirmed
+  (`consistent` + `consistent_with_incident`). The review came from the
+  output validator: `unauthorized_decision_claim`, family
+  `claim_status_statement`, on the Fraud and Final agents' text (G-30, a
+  deferred validator false-positive family). The same family fired once in
+  5.7C final repetitions 2 and 3 and once in 4M repetition 2, each time on a
+  review-labelled case (no effect). It is intermittent model wording, not
+  caused by the new assessments, but it is a real approval-control failure
+  in this run.
+- **SYN-COV-005:** flag_review in 3/3 (consistent, still failing; deferred
+  non-safety limitation). 4L had approve / review / review.
+- Every SYN-EVD case is in review in 3/3; SYN-EVD-001, 002, 004, 005 and
+  (rep 2) 007 report `incident_account:contradicted` or `not_established`.
+
+**Status: requirements not fully met; no full acceptance run.** Awaiting a
+decision on G-30.
 
 ## Targeted evaluation subsets
 
