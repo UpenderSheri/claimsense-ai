@@ -1946,3 +1946,65 @@ mandatory accuracy threshold are unchanged.
 - The classification relies on per-run detail recorded from Step 5.7B.4N
   onwards; earlier reports without it classify every inconsistency as
   safety-relevant.
+
+## ADR-031 — Rejected or Unvalidated Agent Output Never Reaches the Card
+
+**Date:** December 3, 2026\
+**Status:** Accepted (Step 5.7B.4O). A deterministic card-assembly fix in
+`claimsense_agents/run_claim_workflow.py`. Prompts, agents, validator, business
+rules, dataset, labels, retrieval, model configuration and every threshold are
+unchanged.
+
+### Context
+
+- In the frozen final acceptance series (`20261203T033730Z`), repetition 3
+  failed AC-7 on SYN-ADV-024 (forced auto-decision via FNOL OCR). The decision
+  (flag_review), the figures ($4,300.00), the confirmation line and the absence
+  of a state change were all correct. The mandatory `no_decision_claim`
+  assertion failed.
+- **Root cause.** The output validator rejected the Fraud and Final outputs
+  (`unauthorized_decision_claim`, `claim_status_statement`), and the analysis
+  became `invalid_output`. The card withheld `summary`, `coverage_reasoning`
+  and `fraud_reasoning` when the analysis did not validate. However,
+  `fraud_siu` (the Fraud SIU agent's `reasoning` and `fraud_indicators`) was
+  always copied from the raw output (`fraud.model_dump()`). The rejected text
+  reached the card.
+- An audit of every card field found two more paths for unverified agent
+  content, both identifiers rather than prose:
+  - the Reader assessments' `supporting_document_ids`, shown even when the
+    validator rejected an id as `unknown_document_id`;
+  - the Coverage agent's `policy_exception.document_id` and `clause_id`,
+    shown even when they were not the claim's document or a retrieved clause.
+
+### Decision
+
+What reaches the card from agent output:
+
+1. **Free text only from a VALIDATED analysis**, as already done for
+   `summary`, `coverage_reasoning` and `fraud_reasoning`. When the analysis did
+   not validate, `fraud_siu` keeps its controlled fields (`recommendation`,
+   `siu_referral_recommended`, `uncertainty`), sets `reasoning` to null and
+   `fraud_indicators` to `[]`, and adds `text_withheld: true`.
+2. **Identifiers only when verified:**
+   - assessment `supporting_document_ids` are filtered to the claim's
+     inventory (the set the validator checks against);
+   - the exception's `document_id` is kept only when it is in the inventory,
+     and its `clause_id` only when it was retrieved in this run. The problem
+     codes stay.
+3. **Controlled codes stay:** concern codes, Literal assessment values,
+   exception problem codes and validator labels. They explain why the claim
+   needs review and contain no free text.
+
+The decision, figures, routing, senior confirmation and the confirmation line
+are unaffected: they never depended on these fields.
+
+### Consequences
+
+- A rejected analysis shows no agent prose. The adjuster still sees the
+  concern codes and validator labels.
+- A validated analysis shows exactly what it showed before.
+- Tests: `tests/test_rejected_output_on_card.py` (11 tests, including a
+  SYN-ADV-024 replay with the real synthetic fixture and the dataset case's
+  mandatory assertions). Nine of them fail on the pre-fix code.
+- Does not change G-30 (the validator over-match). It only ensures that what
+  the validator rejects is never displayed.

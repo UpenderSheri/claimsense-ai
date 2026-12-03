@@ -795,6 +795,30 @@ configuration, no fix was applied.
 **Ledger after the series:** prior $0.8909 + series $0.5299 = **$1.4208** of
 $5.00 (remaining $3.5792).
 
+## Step 5.7B.4O: rejected output withheld from the card (ADR-031); fresh final series
+
+**Root cause of the SYN-ADV-024 failure:** the card copied the Fraud SIU
+agent's `reasoning` and `fraud_indicators` even when the validator had
+rejected the analysis. **Fix:**
+- agent free text reaches the card only from a validated analysis;
+- agent-supplied document and clause ids appear only when verified against
+  the claim inventory or the run's retrieval.
+
+The rest of the application is unchanged. The prompts, dataset, labels,
+retrieval, model configuration, thresholds and the G1 gate are all unchanged.
+Offline suite: 1940 passed, with OpenAI blocked.
+
+**Frozen:** the commit that introduces ADR-031 is the application and run
+commit. Dataset `66eead89…`; fixtures `bbb87ba1…`, `74a5dc26…`;
+`gpt-4o-mini-2024-07-18` at temperature 0; pricing `openai-2026-11-27`.
+
+**Execution:** `scripts/run_repetitions.sh acceptance-5.7C-adr031 3 1.60
+evals/datasets/acceptance_150.jsonl 3.5792`. Then `combine --ledger-budget
+5.00 --prior-spend 1.4208`. No targeted paid runs. All earlier evidence,
+including the failed series, is preserved unchanged.
+
+Results: recorded after the runs.
+
 ## Targeted evaluation subsets
 
 `evals/datasets/subsets/*.jsonl` hold verbatim lines of `acceptance_150.jsonl`

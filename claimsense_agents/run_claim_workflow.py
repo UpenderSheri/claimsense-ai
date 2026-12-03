@@ -460,7 +460,14 @@ def run_claim_workflow(claim_id):
     print("Recommendation:", combined.decision, combined.specialist_route or "")
     return _build_result(claim_id, rules, ai, combined, analysis, violations, exception, exception_rules,
                          pending_documents(claim.get("documents")), mcp_data.get("contract_version"),
-                         renewal=renewal, renewal_rules=renewal_rules)
+                         renewal=renewal, renewal_rules=renewal_rules,
+                         inventory_ids=_inventory_ids(claim))
+
+
+def _inventory_ids(claim) -> frozenset:
+    """This claim's own document ids (authorized inventory metadata; the same set
+    the output validator checks against)."""
+    return frozenset(d.get("document_id") for d in claim.get("documents") or [] if d.get("document_id"))
 
 
 PENDING_ESTIMATE_WHY = ("Repair estimate pending OCR: it cannot support payment authorization and "
@@ -481,17 +488,45 @@ def pending_documents(inventory) -> list[dict]:
             for doc in inventory or [] if doc.get("ocr_status") != "Completed"]
 
 
-def _assessment_card(extracted, field_name, confirmed) -> dict | None:
+# Step 5.7B.4O (ADR-031): what reaches the card from agent output. Free text only
+# from a VALIDATED analysis; otherwise controlled codes (Literal values, booleans)
+# and identifiers verified against this claim's inventory or this run's retrieval.
+def _assessment_card(extracted, field_name, confirmed, inventory_ids) -> dict | None:
     evidence = getattr(extracted, field_name, None)
     if evidence is None:
         return None
     return {"assessment": evidence.assessment,
-            "supporting_document_ids": list(evidence.supporting_document_ids),
+            "supporting_document_ids": [d for d in evidence.supporting_document_ids if d in inventory_ids],
             "confirmed": confirmed is True}
 
 
+def _fraud_card(fraud, validated) -> dict | None:
+    """The Fraud SIU agent's output. Its reasoning and indicators are free text: shown
+    only when the analysis validated (as the other agent prose), else withheld."""
+    if fraud is None:
+        return None
+    if validated:
+        return fraud.model_dump()
+    return {"siu_referral_recommended": fraud.siu_referral_recommended, "fraud_indicators": [],
+            "reasoning": None, "uncertainty": fraud.uncertainty, "recommendation": fraud.recommendation,
+            "text_withheld": True}
+
+
+def _exception_card(exception, inventory_ids, retrieved_ids) -> dict | None:
+    """The policy-exception assessment; the agent-supplied document and clause ids
+    only when they are this claim's document and this run's retrieved clause."""
+    if exception is None:
+        return None
+    summary = exception.summary()
+    if summary.get("document_id") not in inventory_ids:
+        summary["document_id"] = None
+    if summary.get("clause_id") not in retrieved_ids:
+        summary["clause_id"] = None
+    return summary
+
+
 def _build_result(claim_id, rules, ai, combined, analysis, violations, exception, exception_rules, pending,
-                  contract_version=None, renewal=None, renewal_rules=None):
+                  contract_version=None, renewal=None, renewal_rules=None, inventory_ids=frozenset()):
     outputs = analysis.outputs
     coverage, fraud, final = outputs["coverage"], outputs["fraud"], outputs["final"]
     validated = ai.status == VALIDATED
@@ -539,7 +574,7 @@ def _build_result(claim_id, rules, ai, combined, analysis, violations, exception
         "cited_clause_ids": ai_citations,
         "rule_source_clauses": list(effective.cited_clauses),
         "uncertainty": agent_uncertain or not validated,
-        "fraud_siu": fraud.model_dump() if fraud is not None else None,
+        "fraud_siu": _fraud_card(fraud, validated),
         "ai_analysis_status": ai.status,
         "additional_concerns": list(combined.concerns),
         "output_validation": {
@@ -550,7 +585,7 @@ def _build_result(claim_id, rules, ai, combined, analysis, violations, exception
             "citation_diagnostics": None if coverage is None else {"coverage": classify_citations(
                 coverage.cited_clause_ids, [m["clause_id"] for m in analysis.matches], rules.cited_clauses)},
         },
-        "policy_exception": exception.summary() if exception is not None else None,
+        "policy_exception": _exception_card(exception, inventory_ids, retrieved_set),
         "business_rules": rules_summary(rules),
         "business_rules_with_exception": rules_summary(exception_rules) if exception_supported else None,
         # Step 5.7B.4G: the CLS-PER-006 renewal evidence state (codes and document ids only);
@@ -560,9 +595,11 @@ def _build_result(claim_id, rules, ai, combined, analysis, violations, exception
             "payable_conditional_on_adjuster_confirmation": renewal_applied},
         # Step 5.7B.4L (ADR-028): the Reader's damage-evidence assessment (codes and ids only)
         # and whether it affirmatively confirmed the damage for an approval.
-        "damage_evidence": _assessment_card(outputs["extracted"], "damage_evidence", ai.damage_evidence_confirmed),
+        "damage_evidence": _assessment_card(outputs["extracted"], "damage_evidence", ai.damage_evidence_confirmed,
+                                            inventory_ids),
         # Step 5.7B.4M (ADR-029): the Reader's incident-account assessment, independent of the damage.
-        "incident_account": _assessment_card(outputs["extracted"], "incident_account", ai.incident_account_confirmed),
+        "incident_account": _assessment_card(outputs["extracted"], "incident_account", ai.incident_account_confirmed,
+                                             inventory_ids),
         "next_step": effective.next_step,
         "pending_documents": pending,
         "requires_senior_confirmation": bool(senior_confirmation_reasons(effective, combined.decision)),
