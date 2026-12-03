@@ -238,3 +238,6 @@ aws/target_settings/*.json
 
 # Evaluation run reports (local output; CI keeps them as artifacts)
 /reports/
+
+# CI evaluation output (Step 5.8)
+/ci-eval/

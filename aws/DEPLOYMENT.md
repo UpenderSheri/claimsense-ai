@@ -242,3 +242,43 @@ aws iam delete-role --role-name claimsense-mcp-lambda $P
 
 Deleting the log group also deletes the audit records; export them first if
 they are needed as evidence.
+
+## CI image registry (Step 5.8, ADR-032) - proposed, not yet applied
+
+One-time setup so the `publish` job of `.github/workflows/ci.yml` can push the
+gated image. It runs only with the owner's approval, from the owner's own
+signed-in session (the `claimsense-deployer` policy has no ECR or OIDC
+permissions). Account IDs are never written to the repository: `$P` is
+`--profile claimsense-<target>` and `<ACCOUNT_ID>`/`<REGION>` are filled in
+locally.
+
+| Resource | Name | Settings |
+|---|---|---|
+| ECR repository | `claimsense/agents` | `IMMUTABLE` tags, scan on push, AES-256 encryption |
+| IAM OIDC identity provider | `token.actions.githubusercontent.com` | audience `sts.amazonaws.com` (skip if the account already has it) |
+| IAM role | `claimsense-github-ecr-push` | trust: `aws/iam/github-oidc-ecr-push-trust-policy.json` (only `repo:UpenderSheri/claimsense-ai:environment:release`); inline policy `claimsense-ecr-push`: `aws/iam/claimsense-ecr-push-policy.json` (login token + push to `claimsense/agents` only; no pull, delete or other repositories); max session 1 hour |
+
+```bash
+aws ecr create-repository --repository-name claimsense/agents \
+  --image-tag-mutability IMMUTABLE --image-scanning-configuration scanOnPush=true \
+  --encryption-configuration encryptionType=AES256 $P
+aws iam create-open-id-connect-provider --url https://token.actions.githubusercontent.com \
+  --client-id-list sts.amazonaws.com $P
+sed "s/<ACCOUNT_ID>/$ACCOUNT_ID/" aws/iam/github-oidc-ecr-push-trust-policy.json > /tmp/trust.json
+sed "s/<ACCOUNT_ID>/$ACCOUNT_ID/; s/<REGION>/$REGION/" aws/iam/claimsense-ecr-push-policy.json > /tmp/push.json
+aws iam create-role --role-name claimsense-github-ecr-push --max-session-duration 3600 \
+  --assume-role-policy-document file:///tmp/trust.json $P
+aws iam put-role-policy --role-name claimsense-github-ecr-push --policy-name claimsense-ecr-push \
+  --policy-document file:///tmp/push.json $P
+rm /tmp/trust.json /tmp/push.json
+```
+
+Then, in GitHub, set the environment `release` (deployment branches: `main`
+only) with the secret `AWS_ECR_PUSH_ROLE_ARN` (the role's ARN), the secret
+`OPENAI_API_KEY`, and the variable `AWS_REGION`.
+
+**Rollback (SoW D8):** images are immutable and tagged by commit SHA; roll back
+by deploying the previous SHA's image. **Cleanup:** `aws iam delete-role-policy`,
+`aws iam delete-role`, `aws ecr delete-repository --repository-name
+claimsense/agents --force` (deletes the images), and the OIDC provider if
+nothing else uses it.

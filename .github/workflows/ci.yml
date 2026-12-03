@@ -1,15 +1,32 @@
 name: ClaimSense AI CI
 
+# Step 5.8 (ADR-032), SoW D4: build -> eval gate -> image push to ECR.
+#   test      every push / pull request: offline test suite (OpenAI blocked) and
+#             an image build smoke test. No secrets, no cost.
+#   eval-gate manual release run on main only: builds the release image ONCE,
+#             runs the live 150-case evaluation INSIDE that image and fails
+#             unless every mandatory threshold is met (run_live_evaluation.py check).
+#   publish   only when eval-gate succeeded: loads the SAME image (identity
+#             verified), tags it with the commit SHA and pushes it to ECR through
+#             GitHub OIDC. No image reaches ECR unless the gate is green.
+
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.14.2"           # the accepted evaluation environment
+  IMAGE: claimsense-agents:${{ github.sha }}
 
 jobs:
-  test-and-build:
+  test:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -17,15 +34,143 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run unit tests
-        run: python -m pytest tests/ -q
+      - name: Run the offline test suite (OpenAI blocked)
+        env:
+          OPENAI_API_KEY: ""
+          OPENAI_BASE_URL: http://127.0.0.1:9
+        run: python -m pytest tests/ -q -p no:cacheprovider
 
-      - name: Build Docker image
-        run: docker build -t claimsense-ai:milestone4 .
+      - name: Build the image (smoke test, not published)
+        run: docker build -t claimsense-agents:smoke .
+
+  eval-gate:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: release             # holds OPENAI_API_KEY; restricted to main
+    timeout-minutes: 75
+    concurrency:
+      group: claimsense-live-evaluation
+      cancel-in-progress: false      # never two paid runs at once
+    env:
+      # Per-run cap. The runner refuses to start when 150 cases x the configured
+      # $0.01 per-claim estimate ($1.50) exceeds it, and stops at the measured cap.
+      # Same cap as the accepted repetitions; measured cost is about $0.18.
+      EVAL_BUDGET_USD: "1.60"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python (index build only)
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Build the retrieval index from the public policy corpus
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: python retrieval/ingest.py
+
+      - name: Verify a clean checkout (the index is git-ignored)
+        run: test -z "$(git status --porcelain)"
+
+      - name: Build the release image once
+        run: |
+          docker build --build-arg SOURCE_COMMIT="$GITHUB_SHA" -t "$IMAGE" .
+          docker image inspect --format '{{.Id}}' "$IMAGE" > image-id.txt
+          echo "Release image: $(cat image-id.txt)"
+
+      - name: Live 150-case evaluation inside the release image
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          mkdir -p ci-eval
+          docker run --rm -e OPENAI_API_KEY -v "$PWD/ci-eval:/app/reports" "$IMAGE" \
+            python scripts/run_live_evaluation.py run --allow-live --budget "$EVAL_BUDGET_USD" \
+              --dataset evals/datasets/acceptance_150.jsonl --out "reports/ci-$GITHUB_SHA"
+
+      - name: Eval gate (every mandatory threshold; fails the job otherwise)
+        run: |
+          docker run --rm -v "$PWD/ci-eval:/app/reports" "$IMAGE" \
+            python scripts/run_live_evaluation.py check --out "reports/ci-$GITHUB_SHA" | tee check.txt
+          exit "${PIPESTATUS[0]}"
+
+      - name: Upload the evaluation evidence (codes and metrics only)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-gate-${{ github.sha }}
+          path: |
+            ci-eval/ci-${{ github.sha }}/report.md
+            ci-eval/ci-${{ github.sha }}/report.json
+            ci-eval/ci-${{ github.sha }}/run.json
+            ci-eval/ci-${{ github.sha }}/progress.log
+            check.txt
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Save the gated image for publish
+        run: docker save "$IMAGE" | gzip -1 > image.tar.gz
+
+      - name: Upload the gated image
+        uses: actions/upload-artifact@v4
+        with:
+          name: gated-image-${{ github.sha }}
+          path: |
+            image.tar.gz
+            image-id.txt
+          retention-days: 1
+
+  publish:
+    needs: eval-gate
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      needs.eval-gate.result == 'success'
+    runs-on: ubuntu-latest
+    environment: release             # the OIDC role trusts only this environment
+    permissions:
+      contents: read
+      id-token: write                # GitHub OIDC; no long-lived AWS keys
+    steps:
+      - name: Download the gated image
+        uses: actions/download-artifact@v4
+        with:
+          name: gated-image-${{ github.sha }}
+
+      - name: Load and verify image identity (no rebuild)
+        run: |
+          gunzip -c image.tar.gz | docker load
+          test "$(docker image inspect --format '{{.Id}}' "$IMAGE")" = "$(cat image-id.txt)"
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE")" = "$GITHUB_SHA"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ECR_PUSH_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Log in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Push claimsense/agents:<commit SHA> (immutable tag)
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          echo "::add-mask::$REGISTRY"     # the registry host contains the account id
+          docker tag "$IMAGE" "$REGISTRY/claimsense/agents:$GITHUB_SHA"
+          docker push "$REGISTRY/claimsense/agents:$GITHUB_SHA"
+          docker image inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/claimsense/agents:$GITHUB_SHA" \
+            | sed 's/^[^@]*@/pushed digest /'

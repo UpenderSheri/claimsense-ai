@@ -200,23 +200,50 @@ export CLAIMSENSE_MCP_URL=http://127.0.0.1:8080/mcp     # API, CLI and smoke tes
 
 ## Docker
 
-The image contains the code, the instructor data and PDFs, and (if built
-locally) the RAG index, but **no secrets**: `.env`, `secrets/`, `logs/`,
-`build/`, `aws/evidence/`, personal AWS target settings, host bytecode and
-macOS metadata are excluded by `.dockerignore`. Containers use the **generic**
-`CLAIMSENSE_JWT_SECRET` (see "Two kinds of JWT secret" above), passed at run time. Its default command is the
-MCP smoke test; CI builds it on every push.
+The image (Python 3.14.2, the accepted evaluation environment) contains the
+code, the instructor data and PDFs, and the RAG index (`chroma_db/`, built
+from the public corpus by `retrieval/ingest.py` before the build), but **no
+secrets**: `.env`, `secrets/`, `logs/`, `reports/`, `build/`, `aws/evidence/`,
+personal AWS target settings, host bytecode and macOS metadata are excluded by
+`.dockerignore`. Containers use the **generic** `CLAIMSENSE_JWT_SECRET` (see
+"Two kinds of JWT secret" above), passed at run time. Its default command is
+the FastAPI runtime (`uvicorn api.main:app` on port 8000).
 
 ```bash
-docker build -t claimsense-ai .
-set -a; . ./.env; set +a                                   # secret from your .env, not the image
-export CLAIMSENSE_ACCESS_TOKEN=$(python scripts/get_token.py bob)
-docker run --rm -e CLAIMSENSE_JWT_SECRET -e CLAIMSENSE_ACCESS_TOKEN claimsense-ai
+docker build --build-arg SOURCE_COMMIT=$(git rev-parse HEAD) -t claimsense-ai .
 
-# API in a container (demo password hashes mounted read-only):
-docker run --rm -p 8000:8000 --env-file .env -v "$PWD/secrets:/app/secrets:ro" \
-  claimsense-ai uvicorn api.main:app --host 0.0.0.0 --port 8000
+# API in a container (secrets from your .env; demo password hashes mounted read-only):
+docker run --rm -p 8000:8000 --env-file .env -v "$PWD/secrets:/app/secrets:ro" claimsense-ai
+
+# MCP smoke test in a container:
+set -a; . ./.env; set +a
+export CLAIMSENSE_ACCESS_TOKEN=$(python scripts/get_token.py bob)
+docker run --rm -e CLAIMSENSE_JWT_SECRET -e CLAIMSENSE_ACCESS_TOKEN claimsense-ai python -m mcp_client.test_client
 ```
+
+## CI/CD: build -> eval gate -> ECR (SoW D4, ADR-032)
+
+`.github/workflows/ci.yml` has three jobs:
+
+| Job | When | What |
+|---|---|---|
+| `test` | every push and pull request | offline test suite (OpenAI blocked) and an image build smoke test; no secrets |
+| `eval-gate` | manual run (**Run workflow**) on `main` only | builds the retrieval index and the release image **once**, runs the live 150-case evaluation **inside that image** (`run_live_evaluation.py run --allow-live --budget 1.60`), then `run_live_evaluation.py check`: any mandatory threshold not met fails the job; uploads the evaluation report as evidence |
+| `publish` | only when `eval-gate` succeeded | loads the **same** image (image id and commit label verified, no rebuild), signs in to AWS through GitHub OIDC and pushes `claimsense/agents:<commit SHA>` to ECR (immutable tags, scan on push) |
+
+A failed, cancelled or skipped gate never publishes. A live run costs about
+$0.18; the cap of $1.60 is the smallest the runner's pre-start estimate
+accepts for 150 cases (150 x $0.01). Each run's spend is added to the
+evaluation ledger (`docs/live_evaluation_runs.md`). The formal acceptance
+record remains the three-repetition evaluation (AC-10, contract
+determinism); the CI gate checks each release against the per-run
+thresholds.
+
+**One-time setup** (repository owner):
+- GitHub environment `release`, deployment branches limited to `main`, with
+  secrets `OPENAI_API_KEY` and `AWS_ECR_PUSH_ROLE_ARN` and variable `AWS_REGION`.
+- AWS: the ECR repository and the OIDC push role (`aws/DEPLOYMENT.md`,
+  "CI image registry"; policies in `aws/iam/`).
 
 ## Authentication and RBAC
 
@@ -305,7 +332,7 @@ names, VINs, claim text, JWTs, Argon2 hashes, API keys and known secrets
 OPENAI_API_KEY=test-key-not-real OPENAI_BASE_URL=http://127.0.0.1:9 python -m pytest tests/ -q
 ```
 
-**1940 passed** (GitHub Codespaces, Python 3.14; Step 5.7B.4O). Tests create their own
+**1958 passed** (GitHub Codespaces, Python 3.14.2; Step 5.8). Tests create their own
 temporary JWT secrets, credentials and audit files; agents and RAG are mocked;
 the OpenAI variables above make any unmocked call fail locally. Coverage
 includes: 401 cases (missing, expired, forged, `alg: none`, wrong issuer),

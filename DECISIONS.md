@@ -2008,3 +2008,89 @@ are unaffected: they never depended on these fields.
   mandatory assertions). Nine of them fail on the pre-fix code.
 - Does not change G-30 (the validator over-match). It only ensures that what
   the validator rejects is never displayed.
+
+## ADR-032 — CI Release Gate: Build Once, Evaluate the Image, Publish to ECR Only When Green
+
+**Date:** December 3, 2026\
+**Status:** Accepted (Step 5.8). The workflow, the image and the AWS proposal
+are implemented locally; AWS resources are not yet created and nothing is
+pushed. Application logic, prompts, datasets, labels, thresholds and the G1
+gate are unchanged.
+
+### Context
+
+- **SoW D4 (W3, AC-2):** "CI pipeline: build → eval gate (≥ 85%) → image push
+  to the Client's ECR." The architecture adds: "GitHub Actions → ECR. No image
+  reaches ECR unless the gate is green", and "One container image is what CI
+  gates and what gets rolled back". AC-2 is measured on the "Full suite in
+  CI". The ECR repository is `claimsense/agents` (scan on push, immutable
+  tags).
+- **Before this step,** CI ran the offline tests on Python 3.11 and built an
+  image whose default command was the MCP smoke test. There was no evaluation
+  gate and no push (G-11).
+- **The free modes can't gate.** The deterministic and mocked evaluation modes
+  leave the 70 model-dependent cases inconclusive (`invalid_for_gate`). Only a
+  live run produces a verdict.
+- **The runner's pre-start protection** refuses a run when cases × repeats ×
+  the configured $0.01 per-claim estimate exceeds the cap. For 150 cases that
+  is $1.50, so a $0.50 cap is refused before any call (verified in the image).
+- **The image has no git and no `.git`,** so the runner could not record the
+  commit or verify a clean tree.
+
+### Decision
+
+1. **Three jobs** in `.github/workflows/ci.yml`.
+   - `test` runs on every push and PR: offline suite with OpenAI blocked, plus
+     an image smoke build.
+   - `eval-gate` is a manual run on `main` only, in the GitHub environment
+     `release`:
+     - builds the retrieval index from the public corpus;
+     - verifies a clean checkout;
+     - builds the release image **once**, with `SOURCE_COMMIT`;
+     - runs the live 150-case evaluation **inside that image** with a $1.60
+       cap (the accepted per-run cap; the estimate protection is unchanged);
+     - runs `run_live_evaluation.py check`, whose non-zero exit fails the job;
+     - uploads the report (codes and metrics only) and, only after the gate,
+       the image tarball and its id.
+   - `publish` runs only when `needs.eval-gate.result == 'success'` (no status
+     functions, no `continue-on-error`):
+     - loads the same tarball and verifies the image id and the commit label
+       (no rebuild);
+     - assumes an AWS role through **GitHub OIDC** (no long-lived keys);
+     - pushes `claimsense/agents:<commit SHA>`.
+   - Concurrency prevents two paid runs at once.
+2. **Python 3.14.2** in CI and in the image (`python:3.14.2-slim`), the
+   accepted evaluation environment.
+3. **The image runs the FastAPI runtime** (`uvicorn api.main:app`, port 8000)
+   and includes `chroma_db/`. It holds no secrets: `reports/` and CI
+   evaluation output were added to `.dockerignore`, next to `.env`,
+   `secrets/`, `logs/` and AWS evidence.
+4. **Provenance in the image (evaluation tooling).** `git_state()` uses git
+   when the code is a git checkout. Otherwise it uses the build commit baked
+   into the image (`CLAIMSENSE_SOURCE_COMMIT`, a 40-character SHA; CI builds
+   only from a verified clean checkout). Without either, the sha is unknown
+   and the state is dirty, so a live run refuses. `run_live_evaluation.py`
+   uses the same state.
+5. **AWS (proposed, applied only after approval):**
+   - ECR `claimsense/agents`: `IMMUTABLE` tags, scan on push, AES-256.
+   - The GitHub OIDC provider.
+   - Role `claimsense-github-ecr-push`, trusted only for
+     `repo:UpenderSheri/claimsense-ai:environment:release` (audience
+     `sts.amazonaws.com`), with `ecr:GetAuthorizationToken` and the five push
+     actions on that one repository (`aws/iam/`).
+
+### Consequences
+
+- An image reaches ECR only after the same image has passed every mandatory
+  threshold live. A failed, cancelled or skipped gate cannot publish. Pinned
+  by `tests/test_ci_release_gate.py`, which also executes the gate step with
+  `check` exiting 4 and 0.
+- Each release run costs about $0.18 and is added to the evaluation ledger.
+  The formal acceptance record remains the three-repetition evaluation (AC-10,
+  contract determinism). The CI gate checks a release against the per-run
+  thresholds, so a G-30 or G-32 fluctuation can still fail it.
+- The image tarball (about 1.3 GB uncompressed) is passed between jobs as a
+  1-day artifact. The private repository's artifact storage quota applies.
+- `gpt-4o-mini-2024-07-18` is listed as deprecated, with shutdown on
+  2027-01-14 (pricing file). Live gate runs after that date will fail until
+  the model is changed, which is a separately approved change.

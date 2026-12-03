@@ -13,6 +13,9 @@ docker_review.txt
 session_pack.zip
 secrets
 logs
+# Evaluation evidence (reports, audit logs, CI evaluation output) never goes into the image
+reports
+ci-eval
 build
 aws/evidence
 # Per-account AWS target settings (may contain account IDs); only the example is shipped

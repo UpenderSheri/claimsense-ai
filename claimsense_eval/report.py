@@ -36,12 +36,31 @@ REPORT_VERSION = "eval-report-1.2"
 STATUS_ORDER = {"inconclusive": 0, "fail": 1, "pass": 2}
 
 
+SOURCE_COMMIT_ENV = "CLAIMSENSE_SOURCE_COMMIT"
+_SHA = re.compile(r"[0-9a-f]{40}")
+
+
 def git_state() -> dict:
+    """{sha, dirty} of the code being evaluated.
+
+    In a git checkout: HEAD and the working-tree status. In the release image
+    (Step 5.8, ADR-032) there is no git and no .git: the commit is the one the
+    image was built from (build argument SOURCE_COMMIT, baked into the image as
+    CLAIMSENSE_SOURCE_COMMIT; CI builds only from a verified clean checkout).
+    Without either, the sha is None and the state is dirty, so a live run refuses."""
     def git(*args):
-        result = subprocess.run(["git", *args], cwd=PROJECT_ROOT, capture_output=True, text=True)
+        try:
+            result = subprocess.run(["git", *args], cwd=PROJECT_ROOT, capture_output=True, text=True)
+        except OSError:                                   # no git executable (release image)
+            return None
         return result.stdout.strip() if result.returncode == 0 else None
-    status = git("status", "--porcelain")
-    return {"sha": git("rev-parse", "HEAD"), "dirty": status is None or bool(status)}
+    if git("rev-parse", "--is-inside-work-tree") == "true":
+        status = git("status", "--porcelain")
+        return {"sha": git("rev-parse", "HEAD"), "dirty": status is None or bool(status)}
+    baked = os.environ.get(SOURCE_COMMIT_ENV, "").strip()
+    if _SHA.fullmatch(baked):
+        return {"sha": baked, "dirty": False, "source": "image_build_commit"}
+    return {"sha": None, "dirty": True}
 
 
 def _version(package: str) -> str | None:

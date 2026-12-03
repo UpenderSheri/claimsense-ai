@@ -63,7 +63,10 @@ def now():
 
 
 def git(*args):
-    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    try:
+        return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    except OSError:               # no git executable (release image): callers treat "" as unknown
+        return ""
 
 
 def personal_names(cases) -> tuple:
@@ -148,8 +151,10 @@ def run(args) -> int:
     except BlockingIOError:
         print("Not started: another evaluation run holds reports/.live_evaluation.lock.", file=sys.stderr)
         return 2
-    dirty = bool(git("status", "--porcelain"))
-    if args.allow_live and dirty:
+    from claimsense_eval.report import git_state
+    source = git_state()          # Step 5.8 (ADR-032): a git checkout, or the release image's build commit
+    dirty = source["dirty"]
+    if args.allow_live and (dirty or not source["sha"]):
         print("Not started: a live run needs a clean, committed working tree.", file=sys.stderr)
         return 2
     if args.limit and (args.allow_live or args.resume):
@@ -195,7 +200,7 @@ def run(args) -> int:
     pricing = load_pricing()
     mode = "simulated" if args.simulate else "live"
     checkpoint_file, spent = out / "checkpoint.jsonl", {"usd": 0.0}
-    head = git("rev-parse", "HEAD")
+    head = source["sha"]
     segment = {"commit": head, "dirty": dirty, "pid": os.getpid(), "started": now(), "finished": None,
                "audit_evidence": "persisted incrementally", "lifecycle_evidence": "persisted incrementally"}
     if args.resume:
