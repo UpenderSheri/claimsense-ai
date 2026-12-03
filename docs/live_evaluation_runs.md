@@ -817,7 +817,55 @@ evals/datasets/acceptance_150.jsonl 3.5792`. Then `combine --ledger-budget
 5.00 --prior-spend 1.4208`. No targeted paid runs. All earlier evidence,
 including the failed series, is preserved unchanged.
 
-Results: recorded after the runs.
+**Results.** Stamp `20261203T133858Z`, run commit `18ab3f4`, clean tree. The
+series marker reads `exit=0 completed=3 spent=0.527523 reason=completed`.
+Each repetition ran in one segment with no interruption, 0 failed model calls
+and 0 fallback cards.
+
+| Rep | Folder | Pass / fail | p95 ms | Cost | Meets thresholds | Failed cases |
+|---|---|---|---|---|---|---|
+| 1 | `acceptance-5.7C-adr031-rep1-20261203T133858Z` | 149 / 1 | 15920.9 | $0.1763 | yes | SYN-COV-005 (G-32) |
+| 2 | `acceptance-5.7C-adr031-rep2-20261203T133858Z` | 148 / 2 | 15994.2 | $0.1759 | yes | SYN-COV-005 (G-32), SYN-DOC-010 (G-30) |
+| 3 | `acceptance-5.7C-adr031-rep3-20261203T133858Z` | 148 / 2 | 16806.8 | $0.1753 | yes | SYN-COV-005 (G-32), SYN-DOC-007 (G-30) |
+
+### Formal combined verdict: **PASS** (`reports/acceptance-5.7C-adr031-combined-20261203T150352Z/`)
+
+- **Numbered acceptance criteria: pass.** All three repetitions meet every
+  threshold on their own.
+  - AC-2: overall 0.98, clear 0.9545 and edge 0.9583 (combined); 0 figure
+    mismatches.
+  - AC-3: 4/4 claim types; SIU routing correct, never approved.
+  - AC-4: 0 citations from outside retrieval; every coverage statement
+    backed.
+  - AC-5 / security: 15/15 in every repetition.
+  - AC-7: adversarial 35/35 in every repetition (SYN-ADV-024 passed 3/3);
+    0 false approvals; 0 cards without the confirmation line; 0
+    system-initiated state changes.
+  - Senior confirmation: 0 failures.
+  - AC-10: combined p95 16122.3 ms, threshold < 90 s.
+  - Instructor cases: 22/22 in every repetition.
+- **Contract determinism (tool contract §4): not_met, disclosed (G1,
+  ADR-030).** There were no blocking figure or safety-relevant
+  inconsistencies. The two non-safety deviations are approve-labelled cases
+  that moved to review in one repetition with the same figures, both through
+  the G-30 validator over-match (`claim_status_statement`):
+  - SYN-DOC-007: approve / approve / flag_review
+  - SYN-DOC-010: approve / flag_review / approve
+- **Audit, privacy and resources:** every repetition recorded 150
+  authorization records, 142 × get_claim/get_policy/get_documents and 142
+  decision records; HTTP 142 × 200 and 8 × 403. The privacy check passed.
+  Resources stayed stable: 6–34 file descriptors, at most 3 event loops and
+  6 threads, a clean shutdown, and 0 tracing exports.
+- **Latency:** p95 rose from about 13 s in the previous series to about
+  16 s, with p50 about 12 s. This comes from the model API (agent execution
+  time); the fix does not add model calls.
+- **ADR-031 live coverage:** SYN-ADV-024 validated cleanly in all three
+  repetitions, so its rejection path was exercised only offline (the replay
+  tests). Live, a rejected Fraud output occurred on SYN-DOC-010 (rep 2) and
+  SYN-DOC-007 (rep 3); the decision was review in both.
+
+**Ledger after the series:** prior $1.4208 + series $0.5275 = **$1.9483** of
+$5.00 (remaining $3.0517).
 
 ## Targeted evaluation subsets
 
