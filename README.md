@@ -53,7 +53,7 @@ flowchart LR
   end
 
   subgraph AWS["AWS account · us-east-1"]
-    URL["Lambda Function URL<br/>AuthType NONE<br/>reserved concurrency 2"]
+    URL["Lambda Function URL<br/>AuthType NONE<br/>reserved concurrency 5"]
     LWA["AWS Lambda Web Adapter layer"]
     MSH["MCP server, Streamable HTTP<br/>mcp_server/http_app.py<br/>JWT verify → claim RBAC → data"]
     SSM[("SSM SecureString<br/>JWT signing secret")]
@@ -461,7 +461,7 @@ evidence run.
 
 ### Concurrency, cost and emergency stop
 
-- **Reserved concurrency 2 is mandatory**: the deploy sets it, reads it back,
+- **Reserved concurrency 5 is mandatory** (2 until Step 5.9): the deploy sets it, reads it back,
   and stops *before* creating the public URL if AWS refuses it. There is no
   bypass option.
 - **Cost**: about $0/month at capstone volumes (Lambda free tier, a few KB of

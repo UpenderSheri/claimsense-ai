@@ -240,7 +240,7 @@ def test_first_deployment_creates_everything_securely(deploy_env, fake_aws, caps
     assert env["CLAIMSENSE_MCP_ALLOWED_HOSTS"] == "9012abcxyz.lambda-url.us-east-1.on.aws"
     assert "CLAIMSENSE_JWT_SECRET" not in env
 
-    assert state["concurrency"]["claimsense-mcp"] == 2
+    assert state["concurrency"]["claimsense-mcp"] == 5
     assert state["policies"]["claimsense-mcp"] == list(deploy.URL_PERMISSION_SIDS)
     url_permission = next(c for c in fake_aws.calls() if "lambda:InvokeFunctionUrl" in c)
     invoke_permission = next(c for c in fake_aws.calls() if "lambda:InvokeFunction" in c)
@@ -381,7 +381,7 @@ def test_any_other_concurrency_refusal_also_stops_before_public_url(deploy_env, 
 def test_concurrency_readback_mismatch_stops_before_public_url(deploy_env, fake_aws, capsys):
     fake_aws.set_state({"concurrency_readback": None})
     code, output = run_deploy(capsys, "--target", "personal", "--apply")
-    assert code == 1 and "reads back as None, expected 2" in output
+    assert code == 1 and f"reads back as None, expected {deploy.RESERVED_CONCURRENCY}" in output
     _assert_stopped_before_public_url(fake_aws, deploy_env)
 
 
@@ -396,7 +396,7 @@ def test_concurrency_is_verified_before_the_url_is_created(deploy_env, fake_aws,
     operations = fake_aws.operations()
     assert operations.index("lambda put-function-concurrency") < operations.index("lambda get-function-concurrency") \
         < operations.index("lambda create-function-url-config")
-    assert fake_aws.state()["concurrency"]["claimsense-mcp"] == 2
+    assert fake_aws.state()["concurrency"]["claimsense-mcp"] == 5
 
 
 def test_missing_aws_cli_is_reported(deploy_env, capsys, monkeypatch, tmp_path):
@@ -560,3 +560,16 @@ def test_ac5_ac6_evidence_uses_only_the_targets_secret_and_credentials(
     evidence_text = "\n".join(p.read_text() for p in result_file.parent.iterdir())
     assert [u for u, pw in api_env["passwords"].items() if pw in evidence_text] == []
     assert "eyJ" not in evidence_text and (target_secret in evidence_text) is False
+
+
+
+def test_reserved_concurrency_is_five_and_still_a_hard_cap(deploy_env, fake_aws, capsys):
+    """Step 5.9: the cap rose from 2 to 5 (a third concurrent MCP session was throttled
+    in the live load test). It stays a fixed, verified cap - never unbounded."""
+    assert deploy.RESERVED_CONCURRENCY == 5
+    code, output = run_deploy(capsys, "--target", "personal")          # plan only
+    assert code == 0 and "Reserved concurrency 5" in output
+    code, _ = run_deploy(capsys, "--target", "personal", "--apply")
+    assert code == 0
+    assert fake_aws.state()["concurrency"]["claimsense-mcp"] == 5
+    assert "6. Reserved concurrency: set to 5 (verified)" in deploy_logs(deploy_env["root"])

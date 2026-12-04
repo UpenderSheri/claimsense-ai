@@ -78,7 +78,10 @@ ARCHITECTURE = "x86_64"
 HANDLER = "run.sh"
 MEMORY_MB = 512
 TIMEOUT_SECONDS = 30
-RESERVED_CONCURRENCY = 2
+# Cost/abuse cap for the public Function URL (Milestone 4: 2). Step 5.9: raised to 5
+# after the live load test showed a third concurrent MCP session being throttled;
+# account quota 1000 (998 unreserved) verified 2026-12-04.
+RESERVED_CONCURRENCY = 5
 # Lambda Web Adapter layer (published by AWS in account 753240598075 in each region;
 # version from github.com/aws/aws-lambda-web-adapter README, verified 2026-11).
 WEB_ADAPTER_LAYER_VERSION = 30
