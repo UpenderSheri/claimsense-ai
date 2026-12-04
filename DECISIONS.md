@@ -2153,4 +2153,35 @@ gate are unchanged.
   undefined.** The SoW requires scan on push, not a zero-findings gate. The
   findings are assessed before deployment (Step 5.9), and are not fixed by
   rebuilding the gated image.
+- **OS security update (owner-approved Option A, 2026-12-04).**
+  - **Cause:** the `python:3.14.2-slim` tag is no longer rebuilt upstream, so
+    its Debian 13 layer was about a year old. ECR basic scanning covers OS
+    packages only. The critical and high findings were in openssl (4 critical,
+    24 high), glibc (1, 8), perl (5, 6), util-linux (8 high), pcre2 (4 high),
+    and apt, dpkg, libcap2, sqlite3 and zlib (1 high each).
+  - **Change:** one Dockerfile layer before the pinned pip install:
+    `apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*`.
+    Python 3.14.2 and every Python package are unchanged (identical
+    `pip freeze`). No application, prompt, agent, retrieval, dataset or
+    threshold change.
+  - **Verified locally:**
+    - the Debian changelogs name the CVEs each update fixes (openssl 45,
+      glibc 22, perl 13, zlib 9, util-linux 4, libcap2 4, sqlite3 3, apt 1,
+      dpkg 1);
+    - 0 packages remain upgradable;
+    - per Debian's security tracker, open CVEs on the image's packages fell
+      from 219 to 104, and **none of the remaining 104 has a Debian fix yet**;
+    - offline suite 1962 passed; Docker smoke tests passed (PDFs, provenance,
+      API 200/401, gate path).
+  - **Remaining risk (accepted for the capstone):**
+    - unfixed upstream CVEs, mainly openssl, glibc and sqlite3. Their ECR
+      severity is known only after the new scan;
+    - the container runs as root;
+    - Python dependencies aren't covered by basic scanning;
+    - `apt-get upgrade` takes the Debian updates current at build time, so
+      the gated image is the reproducible artefact.
+  - **Production recommendations, out of capstone scope:** a non-root
+    user; Inspector enhanced scanning or `pip-audit`; scheduled rebuilds.
+  - **Publishing:** the patched image needs one more gated CI run, because
+    an image is only ever published after it passes the gate.
 

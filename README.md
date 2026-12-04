@@ -212,7 +212,7 @@ secrets**: `.env`, `secrets/`, `logs/`, `reports/`, `build/`, `aws/evidence/`,
 personal AWS target settings, host bytecode and macOS metadata are excluded by
 `.dockerignore`. Containers use the **generic** `CLAIMSENSE_JWT_SECRET` (see
 "Two kinds of JWT secret" above), passed at run time. Its default command is
-the FastAPI runtime (`uvicorn api.main:app` on port 8000).
+the FastAPI runtime (`uvicorn api.main:app` on port 8000). The build applies Debian security updates to the OS layer (`apt-get upgrade`); Python and its pinned packages are unchanged.
 
 ```bash
 docker build --build-arg SOURCE_COMMIT=$(git rev-parse HEAD) -t claimsense-ai .
@@ -337,7 +337,7 @@ names, VINs, claim text, JWTs, Argon2 hashes, API keys and known secrets
 OPENAI_API_KEY=test-key-not-real OPENAI_BASE_URL=http://127.0.0.1:9 python -m pytest tests/ -q
 ```
 
-**1958 passed** (GitHub Codespaces, Python 3.14.2; Step 5.8). Tests create their own
+**1962 passed** (GitHub Codespaces, Python 3.14.2; Step 5.8). Tests create their own
 temporary JWT secrets, credentials and audit files; agents and RAG are mocked;
 the OpenAI variables above make any unmocked call fail locally. Coverage
 includes: 401 cases (missing, expired, forged, `alg: none`, wrong issuer),

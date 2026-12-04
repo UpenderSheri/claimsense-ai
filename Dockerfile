@@ -15,6 +15,14 @@ ENV CLAIMSENSE_SOURCE_COMMIT="${SOURCE_COMMIT}" \
 
 WORKDIR /app
 
+# OS security updates (Step 5.8, ADR-032). The python:3.14.2-slim tag is no
+# longer rebuilt upstream, so its Debian 13 packages are stale (ECR scan: 10
+# critical, 55 high). Apply Debian stable/security updates at build time;
+# Python 3.14.2 and the pinned Python dependencies are unchanged.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.txt .
 
 RUN pip install --no-cache-dir -r requirements.txt

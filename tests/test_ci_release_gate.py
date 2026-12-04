@@ -214,3 +214,11 @@ def test_the_pdf_check_fails_when_any_inventory_pdf_is_missing(monkeypatch, caps
     monkeypatch.setattr(module, "_pdf_paths", lambda claim_id: {})
     assert module.main() == 1
     assert "Missing 74 of 74" in capsys.readouterr().err
+
+
+def test_image_applies_debian_security_updates_without_touching_python():
+    """ECR scan of the first release image: stale Debian layer (10 critical, 55 high)."""
+    update = DOCKERFILE.index("apt-get upgrade -y")
+    assert DOCKERFILE.index("FROM python:3.14.2-slim") < update < DOCKERFILE.index("pip install")
+    assert "rm -rf /var/lib/apt/lists/*" in DOCKERFILE
+    assert "requirements.txt" in DOCKERFILE and "pip install --upgrade" not in DOCKERFILE
