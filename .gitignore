@@ -232,7 +232,15 @@ aws/target_settings/*.json
 
 # Instructor session pack (course material, never committed; the claim PDFs are
 # placed here locally and used by the MCP server and the Lambda build)
-/data/instructor/session_pack/
+/data/instructor/session_pack/*
+# Exception (Step 5.8, ADR-032): only the 74 synthetic claim PDFs the MCP server
+# reads, so a clean checkout (CI, release image) can serve claim documents.
+# Every page is marked "SYNTHETIC DOCUMENT · fictional data ... not a real record".
+!/data/instructor/session_pack/synthetic_documents/
+/data/instructor/session_pack/synthetic_documents/*
+!/data/instructor/session_pack/synthetic_documents/claims/
+/data/instructor/session_pack/synthetic_documents/claims/*/*
+!/data/instructor/session_pack/synthetic_documents/claims/*/DOC-*.pdf
 /data/instructor/__MACOSX/
 /session_pack.zip
 

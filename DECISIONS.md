@@ -2094,3 +2094,30 @@ gate are unchanged.
 - `gpt-4o-mini-2024-07-18` is listed as deprecated, with shutdown on
   2027-01-14 (pricing file). Live gate runs after that date will fail until
   the model is changed, which is a separately approved change.
+
+### Addendum (first CI runs, Step 5.8)
+
+- `ubuntu-latest` resolved to Ubuntu 26.04, for which `actions/setup-python`
+  publishes no 3.14.2. All jobs run on `ubuntu-24.04`, so the accepted version
+  stays exact.
+- **The clean checkout had no instructor claim PDFs** (`data/instructor/session_pack/`
+  was git-ignored as course material). Agents never ran: 15 offline tests
+  failed, and a paid evaluation in `eval-gate` would have been invalid.
+  - The 74 synthetic claim PDFs (564 KB) are now committed through a narrow
+    `.gitignore` exception. Every page is marked "SYNTHETIC DOCUMENT ·
+    fictional data for the ClaimSense AI capstone · not a real record". A scan
+    found no emails, SSNs, card numbers, URLs, keys or tokens; the phone numbers
+    use the fictional 555 exchange. All other session-pack material stays out
+    of git.
+  - **Limitation:** no explicit redistribution permission was found in the course
+    materials (no restrictive notice either). The project owner approved storing
+    these 74 files only in the **private** repository and the **private** ECR image
+    (2026-12-04). Neither may be made public; the other course materials stay
+    excluded.
+- `scripts/check_instructor_documents.py` (the server's own path mapping) fails
+  fast when any inventory PDF is missing. It runs in `test` before the suite,
+  and in `eval-gate` both before the first paid call and inside the built
+  image before the evaluation.
+- The `test` checkout uses `fetch-depth: 0`, because the resume tests compare
+  against earlier commits.
+

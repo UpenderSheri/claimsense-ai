@@ -139,9 +139,14 @@ add a generic one for local use with the command in step 1 above (it appends
 a new line and never changes existing values). See
 [aws/DEPLOYMENT.md](aws/DEPLOYMENT.md) for target secrets.
 
-**Claim PDFs.** The instructor's claim documents come from the session pack and
-are not committed. Place them at
-`data/instructor/session_pack/synthetic_documents/claims/<CLAIM_ID>/*.pdf`.
+**Claim PDFs.** The instructor's 74 synthetic claim documents (every page marked
+"SYNTHETIC DOCUMENT · fictional data ... not a real record") are committed at
+`data/instructor/session_pack/synthetic_documents/claims/<CLAIM_ID>/*.pdf`, so a
+clean checkout, CI and the release image can serve them (ADR-032). No explicit
+redistribution permission was found: they are approved for this **private**
+repository and the **private** ECR image only, never public. The rest of
+the session pack (SoW, console, CSVs, policy PDFs, zip) stays out of git.
+`python scripts/check_instructor_documents.py` confirms all 74 are present.
 Without them, the document tool still lists the claim's document inventory but
 with no text; the agents are skipped (`claim_document_text_unavailable`) and the
 recommendation comes from the business rules alone (`engine: rules`). The

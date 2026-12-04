@@ -30,6 +30,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0               # the resume tests compare against earlier commits
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -40,6 +42,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+
+      - name: Require the instructor claim PDFs
+        run: python scripts/check_instructor_documents.py
 
       - name: Run the offline test suite (OpenAI blocked)
         env:
@@ -78,6 +83,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Require the instructor claim PDFs (before any paid call)
+        run: python scripts/check_instructor_documents.py
+
       - name: Build the retrieval index from the public policy corpus
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -91,6 +99,9 @@ jobs:
           docker build --build-arg SOURCE_COMMIT="$GITHUB_SHA" -t "$IMAGE" .
           docker image inspect --format '{{.Id}}' "$IMAGE" > image-id.txt
           echo "Release image: $(cat image-id.txt)"
+
+      - name: Require the instructor claim PDFs inside the release image
+        run: docker run --rm "$IMAGE" python scripts/check_instructor_documents.py
 
       - name: Live 150-case evaluation inside the release image
         env:

@@ -183,3 +183,34 @@ def test_git_state_without_a_git_executable(tmp_path, monkeypatch):
     assert report_module.git_state()["sha"] == SHA
     monkeypatch.delenv("CLAIMSENSE_SOURCE_COMMIT")
     assert report_module.git_state() == {"sha": None, "dirty": True}
+
+
+# --- Instructor claim PDFs (Step 5.8 CI fix) ------------------------------------------
+
+CHECK = "scripts/check_instructor_documents.py"
+
+
+def test_test_job_has_full_history_and_requires_the_pdfs_before_the_suite():
+    assert _steps("test")[0]["with"] == {"fetch-depth": 0}
+    assert _index("test", CHECK) < _index("test", "pytest")
+
+
+def test_eval_gate_requires_the_pdfs_before_any_paid_call_and_inside_the_image():
+    checks = [i for i, s in enumerate(_steps("eval-gate")) if CHECK in (s.get("run") or "")]
+    assert len(checks) == 2
+    paid = [_index("eval-gate", "retrieval/ingest.py"), _index("eval-gate", "run_live_evaluation.py run")]
+    assert checks[0] < min(paid)                                   # in the checkout, before the index build
+    assert _index("eval-gate", "docker build") < checks[1] < paid[1]   # in the built image, before the evaluation
+    assert '"$IMAGE"' in _steps("eval-gate")[checks[1]]["run"]
+
+
+def test_the_pdf_check_fails_when_any_inventory_pdf_is_missing(monkeypatch, capsys):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("check_docs", ROOT / CHECK)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.main() == 0                                      # this checkout has all 74
+    assert "74 of 74" in capsys.readouterr().out
+    monkeypatch.setattr(module, "_pdf_paths", lambda claim_id: {})
+    assert module.main() == 1
+    assert "Missing 74 of 74" in capsys.readouterr().err
