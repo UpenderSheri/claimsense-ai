@@ -282,3 +282,56 @@ by deploying the previous SHA's image. **Cleanup:** `aws iam delete-role-policy`
 `aws iam delete-role`, `aws ecr delete-repository --repository-name
 claimsense/agents --force` (deletes the images), and the OIDC provider if
 nothing else uses it.
+
+## AI Claim Advisor on ECS Express Mode (Step 5.9, Phase 1)
+
+Service definition: `aws/ecs/express-service.template.json`. `<ACCOUNT_ID>` is
+filled in only in CloudShell. The image is pinned **by digest** to the gated
+release `93cf175…` (`sha256:a097adf9…`, workflow #17).
+
+**Prepared on 2026-12-04, before the service** (owner, CloudShell; all free):
+
+| Resource | Setting (verified in CloudShell) |
+|---|---|
+| AWS Budget `claimadvisor-monthly` | $50 a month; email alerts at actual $25 and $50, and forecast $50 |
+| SSM `/claimsense/app/openai-api-key` | SecureString (`alias/aws/ssm`). A dedicated key: 90-day expiry, $5 a month key limit, Responses-write and Embeddings only |
+| SSM `/claimsense/app/demo-credentials` | SecureString: the five evaluator Argon2id hashes. The full SHA-256 of the stored value matched the file |
+| SSM `/claimsense/mcp/jwt-secret` | Existing, **shared with the MCP Lambda**, so the app's tokens verify there |
+| Log group `/claimsense/app` | 30-day retention |
+| Role `claimadvisor-ecs-task-execution` | Trust `ecs-tasks.amazonaws.com`. Inline only: ECR login; pull **only** `claimsense/agents`; write **only** `/claimsense/app`; `ssm:GetParameters` on **exactly the three parameters above**. No task role (the app calls no AWS API) |
+| Role `claimadvisor-ecs-express-infrastructure` | Trust `ecs.amazonaws.com`. AWS-managed `AmazonECSInfrastructureRoleforExpressGatewayServices` |
+
+**Container start-up.** The image is unchanged. The command writes the
+credentials secret to `/tmp/credentials.json` (umask 077), removes it from
+the environment, and starts uvicorn with proxy headers. It was verified
+locally:
+
+- health 200; the file is mode 600; the JSON is no longer in the server's
+  environment;
+- the weak local-demo password is refused;
+- a token signed with the shared secret reads a claim through the live
+  Lambda;
+- the audit goes to stdout (CloudWatch).
+
+**Custom domain** (after the service exists): ACM certificate for
+`claimadvisor.ai`, validated by a DNS-only CNAME in Cloudflare; the
+certificate is added to the Express load balancer's HTTPS listener;
+`claimadvisor.ai` is added to the service's host-header rule; and an apex
+CNAME (DNS only) points to the load balancer.
+
+- **After any Express service update or rollback, verify:**
+  1. `aws elbv2 describe-listener-certificates` still lists the certificate;
+  2. the service's listener rule still includes `claimadvisor.ai`;
+  3. `curl -I https://claimadvisor.ai/health` returns 200.
+- **To restore:** re-add the certificate (`aws elbv2 add-listener-certificates`)
+  and the host value (`aws elbv2 modify-rule`), using the commands recorded
+  in the evidence.
+
+**Cleanup after grading:**
+
+1. Delete the Express service, which removes the load balancer, target group
+   and security groups it created.
+2. Then delete the cluster.
+
+The log group, roles, SSM parameters and ACM certificate are free to keep,
+or can be deleted. The MCP Lambda stays.

@@ -1,0 +1,29 @@
+{
+  "serviceName": "claimadvisor",
+  "cluster": "claimadvisor",
+  "infrastructureRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/claimadvisor-ecs-express-infrastructure",
+  "executionRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/claimadvisor-ecs-task-execution",
+  "cpu": "512",
+  "memory": "1024",
+  "cpuArchitecture": "X86_64",
+  "healthCheckPath": "/health",
+  "scalingTarget": {"minTaskCount": 1, "maxTaskCount": 1},
+  "primaryContainer": {
+    "image": "<ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/claimsense/agents@sha256:a097adf9deb1893b4ebce6ceaf1342d17faed965665922f9d6ee13d03ba17038",
+    "containerPort": 8000,
+    "command": ["sh", "-c", "umask 077 && printf '%s' \"$CLAIMSENSE_CREDENTIALS_JSON\" > /tmp/credentials.json && unset CLAIMSENSE_CREDENTIALS_JSON && exec python -m uvicorn api.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips '*'"],
+    "environment": [
+      {"name": "CLAIMSENSE_MCP_URL", "value": "https://6yy6isctp4zjiye4z5lzzxpzhy0xxrgb.lambda-url.us-east-1.on.aws/mcp"},
+      {"name": "CLAIMSENSE_CREDENTIALS_FILE", "value": "/tmp/credentials.json"},
+      {"name": "CLAIMSENSE_ACCESS_AUDIT_SINK", "value": "stdout"},
+      {"name": "CLAIMSENSE_DAILY_RECOMMENDATION_QUOTA", "value": "25"}
+    ],
+    "secrets": [
+      {"name": "OPENAI_API_KEY", "valueFrom": "arn:aws:ssm:us-east-1:<ACCOUNT_ID>:parameter/claimsense/app/openai-api-key"},
+      {"name": "CLAIMSENSE_JWT_SECRET", "valueFrom": "arn:aws:ssm:us-east-1:<ACCOUNT_ID>:parameter/claimsense/mcp/jwt-secret"},
+      {"name": "CLAIMSENSE_CREDENTIALS_JSON", "valueFrom": "arn:aws:ssm:us-east-1:<ACCOUNT_ID>:parameter/claimsense/app/demo-credentials"}
+    ],
+    "awsLogsConfiguration": {"logGroup": "/claimsense/app", "logStreamPrefix": "ecs"}
+  },
+  "tags": [{"key": "project", "value": "claimadvisor"}, {"key": "phase", "value": "capstone-grading"}]
+}
