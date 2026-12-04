@@ -2306,4 +2306,9 @@ also need to verify a recommendation against the supporting documents.
   0 false approvals; p95 15.3 s; $0.1771. Published
   `claimsense/agents:93cf175…`, digest `sha256:a097adf9…`. This is the
   deployment candidate for Step 5.9.
+- **ECR verification of `93cf175…`:** digest `sha256:a097adf9…` matches; 0
+  critical, 4 high (util-linux command-line tools, no Debian fix, not loaded by
+  the application; see the Step 5.8 assessment), 2 medium. Residual risks
+  unchanged and accepted for the capstone: these findings, the root user in
+  the container, and Python packages outside basic scanning.
 

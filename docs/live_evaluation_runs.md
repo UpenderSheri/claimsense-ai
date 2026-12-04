@@ -997,6 +997,18 @@ image `sha256:7fd214c3…`; PDF checks 74 of 74 in the checkout and in the image
   and `claimsense/agents:93cf1752779383d8fcbea2093c47e81e7aa51139` was pushed
   with digest `sha256:a097adf9deb1893b4ebce6ceaf1342d17faed965665922f9d6ee13d03ba17038`.
   The earlier images (`1e894a7…`, `cf6003d…`) stay in ECR for rollback.
+- **ECR verification (owner, CloudShell, 2026-12-04):**
+  - account `****3109`; digest matches; size 297,097,325 bytes;
+  - all three tags present (`1e894a7…`, `cf6003d…`, `93cf175…`);
+  - basic scan findings: **0 critical, 4 high (all util-linux, no Debian
+    fix), 2 medium**. `describe-images` showed no scan-status field;
+    `describe-image-scan-findings` reports the status directly.
+- **GitHub Actions warnings (3, one per job):** "Node.js 20 is deprecated":
+  `actions/checkout@v4`, `setup-python@v5`, `upload-artifact@v4`,
+  `download-artifact@v4` and `aws-actions/configure-aws-credentials@v4`
+  declare Node 20, and GitHub runs them on Node 24. They are informational;
+  all jobs passed. Future fix: move to the Node 24 releases of these actions
+  through a normal CI run. Not changed for the submission.
 - **Cost:** $0.1771.
 - **Evidence:** the GitHub artifact `eval-gate-93cf175…`, and a local,
   git-ignored copy in `reports/ci-run-47375152516/`.
