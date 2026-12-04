@@ -103,6 +103,9 @@ async def request_id_and_metrics(request: Request, call_next):
         if path.startswith("/console"):
             response.headers["Content-Security-Policy"] = CONSOLE_CSP
             response.headers["X-Frame-Options"] = "DENY"
+            # Always revalidate the page and its assets (cheap with ETags), so a
+            # browser never pairs a new page with an outdated cached script.
+            response.headers["Cache-Control"] = "no-cache"
         elif path.startswith(("/claims", "/me", "/token", "/policy-clauses")):
             response.headers.setdefault("Cache-Control", "no-store")
         return response

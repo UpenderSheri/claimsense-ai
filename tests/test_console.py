@@ -327,3 +327,24 @@ def test_asset_urls_carry_the_current_content_hash():
     for name in ("app.js", "styles.css"):
         digest = hashlib.sha256((CONSOLE / name).read_bytes()).hexdigest()[:12]
         assert f'{name}?v={digest}"' in html, f"update the ?v= hash of {name} in index.html"
+
+
+def test_console_is_always_revalidated_and_api_responses_are_never_stored(client, login):
+    """Console HTML and assets: no-cache (revalidate; ETag keeps it cheap). Sensitive API: no-store."""
+    page = client.get("/console/")
+    asset_urls = re.findall(r'(?:src|href)="((?:app\.js|styles\.css)\?v=[0-9a-f]+)"', page.text)
+    assert len(asset_urls) == 2
+    for response in [page, *(client.get(f"/console/{url}") for url in asset_urls)]:
+        assert response.status_code == 200
+        assert response.headers["Cache-Control"] == "no-cache"
+        assert response.headers["ETag"]
+        # Existing security headers are preserved.
+        assert "script-src 'self'" in response.headers["Content-Security-Policy"]
+        assert response.headers["X-Frame-Options"] == "DENY"
+        assert response.headers["X-Content-Type-Options"] == "nosniff"
+        assert response.headers["Referrer-Policy"] == "no-referrer"
+    revalidated = client.get("/console/", headers={"If-None-Match": page.headers["ETag"]})
+    assert revalidated.status_code == 304
+    alice = login("alice")
+    for path in ("/me", "/claims", f"/claims/{ALICE_CLAIM}", f"/claims/{ALICE_CLAIM}/documents/{ALICE_DOC}/pdf"):
+        assert client.get(path, headers=alice).headers["Cache-Control"] == "no-store", path
