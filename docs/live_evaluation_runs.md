@@ -1048,6 +1048,16 @@ image `sha256:7fd214c3…`; PDF checks 74 of 74 in the checkout and in the image
 
 **Ledger:** prior $2.5942 + $0.0081 = **$2.6023** of $5.00 (remaining $2.3977).
 
+## Step 5.9: live verification of the ECS Express deployment
+
+The service on `https://cl-15034cffb6f84086be8b6276bba015b5.ecs.us-east-1.on.aws`
+runs the gated image `sha256:a097adf9…` (0.5 vCPU / 1 GB, 1 task). All
+security, RBAC, PDF, MCP and audit checks passed (see `aws/DEPLOYMENT.md`).
+Two live recommendations matched the labels: CLM-2024-1800 approve $2,700, and
+CLM-2024-1873 route to SIU $30,200. Cost $0.0045.
+
+**Ledger:** prior $2.6023 + $0.0045 = **$2.6068** of $5.00 (remaining $2.3932).
+
 ## Targeted evaluation subsets
 
 `evals/datasets/subsets/*.jsonl` hold verbatim lines of `acceptance_150.jsonl`

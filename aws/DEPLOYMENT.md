@@ -313,6 +313,40 @@ locally:
   Lambda;
 - the audit goes to stdout (CloudWatch).
 
+**Deployed 2026-12-04 (Step 7c):** service `claimadvisor` in cluster
+`claimadvisor`. ACTIVE, deployment COMPLETED, 1 task, 512 CPU / 1024 MB, image
+`claimsense/agents@sha256:a097adf9…`. Endpoint:
+`https://cl-15034cffb6f84086be8b6276bba015b5.ecs.us-east-1.on.aws`.
+
+- **Endpoint lookup:** `aws ecs describe-express-gateway-service --service-arn
+  <arn> --query 'service.activeConfigurations[0].ingressPaths[0].endpoint'`.
+  The deploy script's generic search for the endpoint failed after the
+  service was already up; only that lookup failed.
+- **First checks:** HTTPS health 200 (TLS verified), `/` → 307 `/console/`,
+  console 200, unauthenticated 401, wrong password 401, plain HTTP refused.
+
+**Live verification (Step 8b, evidence `aws/evidence/personal/*-ecs-live/`):**
+
+- **Headers:** console CSP, `X-Frame-Options: DENY`, nosniff, no-referrer,
+  `no-cache`; API `no-store`.
+- **Authentication:** missing, malformed, expired and forged tokens all 401.
+- **Profiles:** all five correct names and roles, quota "0 of 25", PDF viewing
+  for the evaluator accounts. Claim lists 6 / 20 / 3 / 6 / 4.
+- **AC-5:** alice gets 403 on CLM-2024-2019 (details and recommendation),
+  with no MCP call. bob gets 200 through MCP contract 2.1 (5 documents, no OCR
+  text returned).
+- **PDFs:** own PDF 200 (`%PDF-`, no-store); pending document 409; foreign
+  document 404; another user's claim 403, refused before MCP.
+- **Recommendations (live model):**
+  - alice CLM-2024-1800: **approve, $2,700**, AI validated, 13.9 s;
+  - carol CLM-2024-1873: **route to SIU, $30,200**, senior confirmation, 10.4 s;
+  - both carry the confirmation line and `human_review_required`; quota went
+    to 1 of 25.
+- **AC-6:** every allowed call's request ID has exactly the expected MCP audit
+  records in the Lambda's CloudWatch log (3 per claim read or
+  recommendation, 1 per PDF). Refused requests have none.
+- **Cost:** $0.0045.
+
 **Custom domain** (after the service exists): ACM certificate for
 `claimadvisor.ai`, validated by a DNS-only CNAME in Cloudflare; the
 certificate is added to the Express load balancer's HTTPS listener;
