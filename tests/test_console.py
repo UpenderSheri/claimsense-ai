@@ -218,7 +218,7 @@ def test_console_is_served_with_a_strict_content_security_policy(client):
     root = client.get("/", follow_redirects=False)
     assert root.status_code in (302, 307) and root.headers["location"] == "/console/"
     page = client.get("/console/")
-    assert page.status_code == 200 and "ClaimSense AI" in page.text
+    assert page.status_code == 200 and "AI Claim Advisor" in page.text
     csp = page.headers["Content-Security-Policy"]
     assert "script-src 'self'" in csp and "frame-ancestors 'none'" in csp and "object-src 'none'" in csp
     assert page.headers["X-Frame-Options"] == "DENY"
@@ -241,3 +241,20 @@ def test_console_files_hold_no_secrets_inline_code_or_html_injection():
 def test_policy_clause_titles_are_available_to_signed_in_users(client, login):
     clauses = client.get("/policy-clauses", headers=login("bob")).json()["clauses"]
     assert len(clauses) == 12 and all(re.fullmatch(r"CLS-[A-Z]+-\d{3}", k) for k in clauses)
+
+
+def test_console_branding_layout_and_loading_state():
+    """AI Claim Advisor branding; the recommendation sits directly under the claim header,
+    before the evidence, claim/policy details and documents; honest loading state."""
+    html = (CONSOLE / "index.html").read_text(encoding="utf-8")
+    script = (CONSOLE / "app.js").read_text(encoding="utf-8")
+    assert "<title>AI Claim Advisor · Intelligent Insurance Claims Recommendation System</title>" in html
+    assert html.count(">ACA<") == 2 and "Intelligent Insurance Claims Recommendation System" in html
+    order = ["claim-title", "recommend", "rec-placeholder", "rec-loading", "decision-card", "confirmation",
+             "figures", "fraud", "reason", "citations", "concerns", "claim-details", "policy-details", "documents"]
+    positions = [html.index(f'id="{element}"') for element in order]
+    assert positions == sorted(positions)
+    assert "Analyzing claim documents, policy coverage and fraud indicators..." in html
+    assert 'id="rec-elapsed"' in html and "%" not in html.split('id="rec-loading"')[1].split("</div>")[0]
+    assert "Current status in the claims system (CMS)" in html and "AI-generated draft recommendation" in html
+    assert "if (state.busy) return;" in script and "button.disabled = true;" in script

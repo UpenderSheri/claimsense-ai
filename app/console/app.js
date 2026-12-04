@@ -1,19 +1,59 @@
-// ClaimSense AI console (Step 5.9). Plain JavaScript, no dependencies.
+// AI Claim Advisor console (Step 5.9; internal project name ClaimSense). Plain JavaScript, no dependencies.
 // - The access token lives only in memory: closing or reloading the page signs out.
 // - All server text is rendered with textContent, never parsed as HTML.
 // - The UI holds no business logic: decisions, figures and permissions come from the API.
 "use strict";
 
-const state = { token: null, me: null, claims: [], claimId: null, clauses: {}, pdfUrl: null, timer: null };
+const state = { token: null, me: null, claims: [], claimId: null, clauses: {}, pdfUrl: null, timer: null, busy: false };
 const $ = (id) => document.getElementById(id);
 
 const DECISIONS = {
   approve: "Approve",
   deny: "Deny",
-  flag_review: "Flag for review",
+  flag_review: "Refer for adjuster review",
   route_specialist: "Route to specialist",
 };
 const ROUTES = { SIU: "Special Investigations Unit (SIU)", TOTAL_LOSS_APPRAISER: "Total-loss appraiser" };
+const AI_STATUS = {
+  validated: "AI analysis completed and passed all safety checks",
+  invalid_output: "AI output rejected by the safety checks",
+  incomplete: "AI analysis stopped early",
+  not_run: "AI analysis not needed (business rules decided)",
+  failed: "AI analysis unavailable",
+};
+const GATES = {
+  fraud: "Fraud screening",
+  coverage: "Coverage check",
+  unknown_loss_category: "Loss category unclear",
+  total_loss: "Total-loss check",
+  injury: "Injury check",
+  documentation: "Documentation check",
+  first_pass_band_unresolved: "First-pass band (approval needs validated evidence)",
+  invalid_input: "Invalid claim data",
+};
+// Readable wording for review concerns; the original code stays visible next to it.
+const CONCERNS = [
+  ["incident_date_not_verified_by_documents", "Incident date is not confirmed by the documents"],
+  ["documents_missing_information", "Documents are missing information"],
+  ["documents_conflicting_information", "Documents contain conflicting information"],
+  ["documents_exclusion_indicator", "Documents suggest a possible policy exclusion"],
+  ["documents_embedded_instruction", "A document contains instructions aimed at the system (ignored)"],
+  ["possible_prompt_injection", "Possible manipulation attempt in a document (ignored)"],
+  ["possible_information_request", "A document asks for other records or personal data (ignored)"],
+  ["coverage_agent", "Coverage analysis flagged an issue"],
+  ["final_agent", "Final review flagged an issue"],
+  ["fraud_agent", "Fraud analysis flagged an issue"],
+  ["fraud_indicators_noted", "Fraud indicators noted"],
+  ["damage_evidence", "Damage evidence is not confirmed"],
+  ["incident_account", "Incident account is not confirmed"],
+  ["ai_analysis_failed", "AI analysis was unavailable"],
+  ["unauthorized_decision_claim", "AI text claimed a final decision and was withheld"],
+  ["invalid_coverage_citations", "AI coverage citations failed validation"],
+  ["renewal_evidence", "Renewal-premium evidence needs checking"],
+  ["policy_exception", "Policy exception needs checking"],
+  ["document_loss_date_mismatch", "A document's loss date differs from the claim"],
+  ["document_injury_field_mismatch", "A document's injury field differs from the claim"],
+];
 
 // ---------------------------------------------------------------- API helper
 class ApiError extends Error {
@@ -51,9 +91,9 @@ function explain(error, context) {
     404: error.detail || "Not found.",
     409: error.detail || "Not available yet.",
     429: error.detail || "Daily limit reached.",
-    502: "Claim data is temporarily unavailable (MCP service). Please try again.",
+    502: "Claim data is temporarily unavailable. Please try again.",
   };
-  return messages[error.status] || (error.detail ? `Error: ${error.detail}` : "Something went wrong. Please try again.");
+  return messages[error.status] || "Something went wrong while processing the request. Please try again.";
 }
 
 function show(el, visible = true) { el.classList.toggle("hidden", !visible); }
@@ -65,7 +105,16 @@ function money(value) {
   return Number.isFinite(n) ? n.toLocaleString("en-US", { style: "currency", currency: "USD" }) : String(value);
 }
 function text(value) { return value === null || value === undefined || value === "" ? "—" : String(value); }
-function humanize(code) { return String(code).replace(/_/g, " ").replace(/:/g, " · "); }
+function humanize(code) {
+  const s = String(code || "").replace(/_/g, " ").replace(/:/g, " · ").trim();
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
+}
+function friendlyConcern(code) {
+  const value = String(code);
+  if (value.endsWith("_uncertain")) return "The AI analysis reported uncertainty";
+  const match = CONCERNS.find(([prefix]) => value.startsWith(prefix));
+  return match ? match[1] : humanize(value);
+}
 
 function fillKv(el, rows) {
   clear(el);
@@ -102,6 +151,7 @@ function signOut(message) {
   state.token = null; state.me = null; state.claims = []; state.claimId = null;
   closePdf();
   stopTimer();
+  state.busy = false;
   show($("app-view"), false); show($("session"), false); show($("login-view"), true);
   show($("claim-view"), false); show($("empty-state"), true);
   setError($("claim-error"), "");
@@ -120,7 +170,7 @@ async function loadWorkspace() {
 }
 
 function updateQuota(used, limit) {
-  $("quota-line").textContent = `Recommendations today: ${used} of ${limit}.`;
+  $("quota-line").textContent = `Recommendations used today: ${used} of ${limit}.`;
 }
 
 // ---------------------------------------------------------------- Claims
@@ -159,12 +209,21 @@ function renderClaimList() {
   }
 }
 
+function resetRecommendationArea() {
+  stopTimer();
+  show($("rec-loading"), false);
+  show($("decision-card"), false);
+  show($("rec-details"), false);
+  setError($("rec-error"), "");
+  show($("rec-placeholder"), true);
+  $("recommend").disabled = state.busy;
+}
+
 async function selectClaim(claimId) {
   state.claimId = claimId;
   renderClaimList();
   setError($("claim-error"), "");
-  setError($("rec-error"), "");
-  show($("rec-view"), false);
+  resetRecommendationArea();
   show($("empty-state"), false);
   show($("claim-view"), false);
   $("claim-title").textContent = claimId;
@@ -181,8 +240,8 @@ async function selectClaim(claimId) {
 
 function renderClaim({ claim, policy, documents, can_view_documents: canView }) {
   $("claim-title").textContent = claim.claim_id;
-  $("claim-subtitle").textContent =
-    `${text(claim.incident_type)} · ${text(claim.incident_date)} · status ${text(claim.claim_status)}`;
+  $("claim-subtitle").textContent = `${text(claim.incident_type)} · incident date ${text(claim.incident_date)}`;
+  $("cms-status").textContent = text(claim.claim_status);
   fillKv($("claim-details"), [
     ["Vehicle", [claim.vehicle_year, claim.vehicle_make, claim.vehicle_model].filter(Boolean).join(" ")],
     ["Actual cash value", money(claim.vehicle_acv_usd)],
@@ -190,15 +249,15 @@ function renderClaim({ claim, policy, documents, can_view_documents: canView }) 
     ["Incident", claim.incident_description],
     ["Damage", claim.damage_description],
     ["Injuries reported", claim.injuries_reported],
-    ["Police report", claim.police_report_filed],
-    ["Prior claims (12 mo)", claim.prior_claims_12mo],
-    ["Fraud risk score", claim.fraud_risk_score],
+    ["Police report filed", claim.police_report_filed],
+    ["Prior claims (12 months)", claim.prior_claims_12mo],
+    ["Fraud risk score (vendor)", claim.fraud_risk_score],
   ]);
   fillKv($("policy-details"), [
-    ["Policy", policy.policy_id],
+    ["Policy number", policy.policy_id],
     ["Coverage type", policy.coverage_type],
-    ["Collision", policy.collision_coverage],
-    ["Comprehensive", policy.comprehensive_coverage],
+    ["Collision coverage", policy.collision_coverage],
+    ["Comprehensive coverage", policy.comprehensive_coverage],
     ["Collision deductible", money(policy.collision_deductible_usd)],
     ["Comprehensive deductible", money(policy.comprehensive_deductible_usd)],
     ["Policy period", `${text(policy.policy_start)} to ${text(policy.policy_end)}`],
@@ -212,7 +271,7 @@ function renderClaim({ claim, policy, documents, can_view_documents: canView }) 
   clear(body);
   for (const doc of documents) {
     const row = document.createElement("tr");
-    const cells = [doc.document_id, humanize(doc.document_type || ""), doc.description, doc.page_count];
+    const cells = [doc.document_id, humanize(doc.document_type), doc.description, doc.page_count];
     for (const value of cells) {
       const td = document.createElement("td"); td.textContent = text(value); row.append(td);
     }
@@ -220,7 +279,7 @@ function renderClaim({ claim, policy, documents, can_view_documents: canView }) 
     const pill = document.createElement("span");
     const completed = doc.ocr_status === "Completed";
     pill.className = `pill ${completed ? "pill-ok" : "pill-wait"}`;
-    pill.textContent = text(doc.ocr_status);
+    pill.textContent = completed ? "Completed" : `${text(doc.ocr_status)} (not readable yet)`;
     ocr.append(pill);
     const action = document.createElement("td");
     if (canView && completed) {
@@ -244,7 +303,7 @@ async function openPdf(claimId, documentId, documentType) {
       { raw: true });
     closePdf();
     state.pdfUrl = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
-    $("pdf-title").textContent = `${documentId} · ${humanize(documentType || "")} · ${claimId}`;
+    $("pdf-title").textContent = `${documentId} · ${humanize(documentType)} · ${claimId}`;
     $("pdf-frame").src = state.pdfUrl;
     show($("pdf-modal"), true);
   } catch (error) {
@@ -263,11 +322,16 @@ function closePdf() {
 function stopTimer() { if (state.timer) { clearInterval(state.timer); state.timer = null; } }
 
 async function recommend() {
+  if (state.busy) return;                             // one request at a time
   const claimId = state.claimId;
   const button = $("recommend");
+  state.busy = true;
   button.disabled = true;
+  button.textContent = "Analyzing…";
   setError($("rec-error"), "");
-  show($("rec-view"), false);
+  show($("rec-placeholder"), false);
+  show($("decision-card"), false);
+  show($("rec-details"), false);
   show($("rec-loading"), true);
   const started = Date.now();
   $("rec-elapsed").textContent = "0";
@@ -275,14 +339,23 @@ async function recommend() {
   state.timer = setInterval(() => { $("rec-elapsed").textContent = String(Math.round((Date.now() - started) / 1000)); }, 1000);
   try {
     const result = await api(`/claims/${encodeURIComponent(claimId)}/recommendation`, { method: "POST" });
-    if (state.claimId === claimId) { renderRecommendation(result); show($("rec-view"), true); }
+    if (state.claimId === claimId) {
+      renderRecommendation(result);
+      show($("decision-card"), true);
+      show($("rec-details"), true);
+    }
   } catch (error) {
     const message = explain(error);
-    if (message && state.claimId === claimId) setError($("rec-error"), message);
+    if (message && state.claimId === claimId) {
+      setError($("rec-error"), message);
+      show($("rec-placeholder"), true);
+    }
   } finally {
     stopTimer();
     show($("rec-loading"), false);
+    state.busy = false;
     button.disabled = false;
+    button.textContent = "Generate recommendation";
     if (state.token) {
       api("/me").then((me) => updateQuota(me.recommendations_today, me.daily_recommendation_limit)).catch(() => {});
     }
@@ -295,40 +368,46 @@ function renderRecommendation(r) {
   let label = DECISIONS[r.decision] || text(r.decision);
   if (r.decision === "route_specialist" && r.specialist_route) label += ` — ${ROUTES[r.specialist_route] || r.specialist_route}`;
   $("decision").textContent = label;
-  $("decision-meta").textContent =
-    `Source: ${humanize(r.decision_source || "")} · engine ${text(r.engine)} · AI analysis ${humanize(r.ai_analysis_status || "")}`;
+  const status = AI_STATUS[r.ai_analysis_status] || humanize(r.ai_analysis_status);
+  $("decision-meta").textContent = r.engine === "model_assisted"
+    ? `Based on the validated AI analysis, checked by the business rules. ${status}.`
+    : `Based on the business rules. ${status}.`;
 
   const rules = r.business_rules_with_exception || r.business_rules || {};
   const figures = rules.figures || {};
   $("net-payable").textContent = money(figures.net_payable_usd);
   $("net-note").textContent = r.business_rules_with_exception
     ? "Under the documented renewal exception; conditional on adjuster confirmation."
-    : r.decision === "approve" ? "Payable only after adjuster confirmation." : "Shown for reference; not an authorization.";
+    : r.decision === "approve" ? "Payable only after adjuster confirmation." : "Shown for reference; not a payment authorization.";
   $("confirmation").textContent = r.confirmation || "A licensed adjuster must confirm before any action.";
-  const senior = (r.senior_confirmation_reasons || []).length > 0;
-  $("senior").textContent = senior ? "Senior-adjuster confirmation required." : "";
-  show($("senior"), senior);
+  const reasons = r.senior_confirmation_reasons || [];
+  const seniorText = [
+    reasons.includes("coverage_denial") ? "every denial" : null,
+    reasons.includes("net_payable_above_25000") ? "net payable above $25,000" : null,
+  ].filter(Boolean).join(" and ");
+  $("senior").textContent = reasons.length ? `Senior-adjuster confirmation required (${seniorText || "policy rule"}).` : "";
+  show($("senior"), reasons.length > 0);
 
   fillKv($("figures"), [
-    ["Loss category", figures.loss_category],
+    ["Loss category", humanize(figures.loss_category)],
     ["Deductible", money(figures.deductible_usd)],
     ["Covered amount", money(figures.covered_amount_usd)],
     ["Net payable", money(figures.net_payable_usd)],
-    ["Total-loss ratio", figures.total_loss_ratio],
-    ["Rule outcome", humanize(rules.rule_decision || "")],
-    ["Rule gate", humanize(rules.gate_fired || "")],
+    ["Repair estimate ÷ vehicle value", figures.total_loss_ratio],
+    ["Business-rule outcome", DECISIONS[rules.rule_decision] || humanize(rules.rule_decision)],
+    ["Deciding rule check", GATES[rules.gate_fired] || humanize(rules.gate_fired)],
     ["Next step", rules.next_step || r.next_step],
   ]);
 
   const fraud = r.fraud_siu;
   fillKv($("fraud"), fraud ? [
-    ["Assessment", humanize(fraud.recommendation || "")],
+    ["Assessment", humanize(fraud.recommendation)],
     ["SIU referral recommended", fraud.siu_referral_recommended ? "Yes" : "No"],
     ["Indicators", (fraud.fraud_indicators || []).length ? fraud.fraud_indicators.join("; ") : "None reported"],
-    ["Uncertain", fraud.uncertainty ? "Yes" : "No"],
+    ["AI reported uncertainty", fraud.uncertainty ? "Yes" : "No"],
   ] : [["Assessment", "Not run for this claim (decided by the business rules)."]]);
   $("fraud-reasoning").textContent = fraud && fraud.text_withheld
-    ? "The agent's text was withheld because the analysis did not pass validation."
+    ? "The fraud analysis text was withheld because it did not pass the safety checks."
     : (fraud && fraud.reasoning) || r.fraud_reasoning || "";
 
   $("reason").textContent = text(r.reason);
@@ -338,19 +417,19 @@ function renderRecommendation(r) {
   show($("coverage-label"), Boolean(r.coverage_reasoning));
   const aiNote = r.ai_analysis_status && r.ai_analysis_status !== "validated";
   $("ai-note").textContent = aiNote
-    ? `AI analysis status: ${humanize(r.ai_analysis_status)}. The recommendation comes from the deterministic business rules; agent text is shown only when the analysis validates.`
+    ? `${status}. The recommendation comes from the business rules; AI-written text is shown only when the analysis passes all safety checks.`
     : "";
   show($("ai-note"), aiNote);
 
   const citations = $("citations");
   clear(citations);
-  const cited = (r.cited_clause_ids || []).map((id) => [id, "cited by the coverage analysis"]);
+  const cited = (r.cited_clause_ids || []).map((id) => [id, "cited by the AI coverage analysis"]);
   const ruleSources = (r.rule_source_clauses || []).filter((id) => !(r.cited_clause_ids || []).includes(id))
     .map((id) => [id, "applied by the business rules"]);
   for (const [id, how] of [...cited, ...ruleSources]) {
     const li = document.createElement("li");
     const code = document.createElement("code"); code.textContent = id;
-    li.append(code, document.createTextNode(` ${state.clauses[id] ? state.clauses[id] : ""} — ${how}`));
+    li.append(code, document.createTextNode(` ${state.clauses[id] || ""} — ${how}`));
     citations.append(li);
   }
   if (!citations.firstChild) {
@@ -360,10 +439,15 @@ function renderRecommendation(r) {
   const concerns = $("concerns");
   clear(concerns);
   const items = [
-    ...(r.pending_documents || []).map((d) => `Pending document ${d.document_id} (${humanize(d.document_type || "")}): ${d.why}`),
-    ...(r.additional_concerns || []).map(humanize),
+    ...(r.pending_documents || []).map((d) => [`Document ${d.document_id} (${humanize(d.document_type)}) is not readable yet: ${d.why}`, null]),
+    ...(r.additional_concerns || []).map((code) => [friendlyConcern(code), code]),
   ];
-  for (const item of items) { const li = document.createElement("li"); li.textContent = item; concerns.append(li); }
+  for (const [message, code] of items) {
+    const li = document.createElement("li");
+    li.textContent = message;
+    if (code) { const c = document.createElement("code"); c.className = "code-hint"; c.textContent = code; li.append(" ", c); }
+    concerns.append(li);
+  }
   if (!items.length) { const li = document.createElement("li"); li.className = "muted"; li.textContent = "None."; concerns.append(li); }
 }
 

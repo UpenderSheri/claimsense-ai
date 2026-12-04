@@ -166,3 +166,25 @@ code { background: #f3f4f6; padding: 1px 5px; border-radius: 4px; font-size: 13p
   .workspace, .grid-2 { grid-template-columns: 1fr; }
   .sidebar { position: static; }
 }
+
+/* --- AI Claim Advisor refinements (Step 5.9) --- */
+.logo { width: auto; min-width: 40px; padding: 0 6px; font-size: 13px; letter-spacing: .04em; }
+.logo-lg { height: 44px; min-width: 52px; font-size: 15px; background: var(--navy); color: #fff; }
+.login { width: 420px; }
+.login-brand { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
+.login-brand h1 { margin: 0; }
+.btn-lg { padding: 12px 22px; font-size: 15px; }
+.claim-head h2 { font-size: 22px; margin-bottom: 2px; }
+.cms-status {
+  display: inline-flex; gap: 8px; align-items: center; margin-top: 8px; padding: 4px 10px;
+  border: 1px dashed #cbd5e1; border-radius: 8px; background: #f8fafc; font-size: 13px;
+}
+.cms-label { color: var(--muted); }
+.cms-value { font-weight: 600; color: var(--ink); }
+.rec-placeholder { display: flex; flex-direction: column; gap: 4px; border-style: dashed; background: #f8fafc; }
+.loading { border: 1px solid #bfdbfe; background: #eff6ff; padding: 22px 24px; }
+.loading strong { color: var(--navy); font-size: 16px; }
+.loading .spinner { width: 34px; height: 34px; border-width: 4px; flex: none; }
+.decision-card .eyebrow { color: var(--navy); font-weight: 600; }
+.note { margin: 10px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--amber-bg); color: var(--amber); font-size: 13px; }
+.code-hint { font-size: 11px; color: var(--muted); }
