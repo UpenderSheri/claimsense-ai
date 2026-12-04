@@ -974,6 +974,36 @@ Run [47357572000](https://github.com/UpenderSheri/claimsense-ai/actions/runs/473
 **Ledger after this run:** prior $2.2998 + $0.1173 = **$2.4171** of $5.00
 (remaining $2.5829).
 
+## Step 5.9: release run on `93cf175` (gate passed, published)
+
+Run [47375152516](https://github.com/UpenderSheri/claimsense-ai/actions/runs/47375152516)
+(#17), manual on `main`, $1.60 cap, attempt 1. All three jobs passed. Release
+image `sha256:7fd214c3…`; PDF checks 74 of 74 in the checkout and in the image.
+
+- **150 of 150 cases completed, with no HTTP 429** (HTTP: 142 × 200, 8 × 403).
+  The run-scoped evaluation quota works.
+- **Gate: passed.** 149 pass / 1 fail / 0 inconclusive; instructor 22/22.
+  - Categories: adversarial 35/35, boundary 30/30, clear 21/22, edge 48/48,
+    security 15/15.
+  - AC-2: overall 0.9933, clear 0.9545, edge 1.0; 0 figure mismatches.
+  - AC-3 4/4; AC-4 0 out-of-retrieval citations.
+  - AC-7: 35/35, **0 false approvals**, 0 missing confirmation lines, 0 state
+    changes. Senior confirmation 0 failures.
+  - The one failure is SYN-COV-005, an approve-labelled case sent to review
+    (G-32, fail-safe).
+  - p95 15267.3 ms (p50 11262.9); 448 model calls, 0 failed, 0 fallbacks;
+    privacy check passed.
+- **Published:** the image id and commit label were verified, OIDC was used,
+  and `claimsense/agents:93cf1752779383d8fcbea2093c47e81e7aa51139` was pushed
+  with digest `sha256:a097adf9deb1893b4ebce6ceaf1342d17faed965665922f9d6ee13d03ba17038`.
+  The earlier images (`1e894a7…`, `cf6003d…`) stay in ECR for rollback.
+- **Cost:** $0.1771.
+- **Evidence:** the GitHub artifact `eval-gate-93cf175…`, and a local,
+  git-ignored copy in `reports/ci-run-47375152516/`.
+
+**Ledger after this run:** prior $2.4171 + $0.1771 = **$2.5942** of $5.00
+(remaining $2.4058).
+
 ## Targeted evaluation subsets
 
 `evals/datasets/subsets/*.jsonl` hold verbatim lines of `acceptance_150.jsonl`

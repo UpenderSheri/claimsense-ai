@@ -2301,3 +2301,9 @@ also need to verify a recommendation against the supporting documents.
     restored;
   - the application still enforces the default (25 × 200, then 429 with the
     workflow called only 25 times, audited).
+- **Release run 47375152516 (`93cf175`): gate passed, image published.** All
+  150 cases completed with no 429; 149/150 (SYN-COV-005, G-32, fail-safe);
+  0 false approvals; p95 15.3 s; $0.1771. Published
+  `claimsense/agents:93cf175…`, digest `sha256:a097adf9…`. This is the
+  deployment candidate for Step 5.9.
+
