@@ -927,6 +927,17 @@ checks 74 of 74 in the checkout and in the image.
   the OIDC role, and pushed `claimsense/agents:cf6003db2f62c8c4b91da62fd43a96502696daef`,
   digest `sha256:78c4c693d4c6ab1a3287f022343d2436e61d6a87d789ae762cc33ed5c63c74b9`.
   The previous image `1e894a7…` stays in ECR for rollback (immutable tags).
+- **ECR scan before and after (owner, CloudShell; both COMPLETE):**
+
+  | Severity | `1e894a7` (previous) | `cf6003d` (patched) |
+  |---|---|---|
+  | Critical | 10 | **0** |
+  | High | 55 | **4** (all util-linux) |
+  | Medium | 41 | 2 |
+  | Low | 14 | 0 |
+  | Undefined | 1 | 1 |
+  | **Total** | **121** | **7** (−94.2%) |
+
 - **Cost:** $0.1748.
 - **Evidence:** the GitHub artifact `eval-gate-cf6003d…`, and a local,
   git-ignored copy in `reports/ci-run-47261991880/`.

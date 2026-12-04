@@ -2189,4 +2189,26 @@ gate are unchanged.
   both fail-safe reviews), p95 12.4 s, $0.1748. Pushed
   `claimsense/agents:cf6003d…`, digest `sha256:78c4c693…`. The earlier
   `1e894a7…` image is kept for rollback.
+- **ECR scan after the OS update (both COMPLETE).** Critical 10 → **0**,
+  high 55 → **4**, total 121 → **7** (−94.2%); medium 41 → 2, low 14 → 0,
+  undefined 1 → 1.
+  - **The 4 high findings are all util-linux** (2.41.5-0+deb13u1, already the
+    newest Debian 13 version). Debian has **no fix** yet; its open util-linux
+    CVEs are CVE-2026-3184 (`login -h`), CVE-2026-76642, CVE-2026-78409 and
+    CVE-2026-78410 (mount helpers and fstab bind mounts), CVE-2026-78408
+    (`nsenter --join-cgroup`), and CVE-2022-0563 (`chfn`/`chsh`, unimportant).
+  - **Runtime exposure is negligible.** All are in command-line utilities the
+    application never runs. The API process loads only `libuuid` from
+    util-linux (Python's `uuid`), which none of these affects. Exploiting them
+    needs a local shell in the container, and the mount and namespace cases
+    also need privileges a standard container lacks.
+  - **Residual risks, accepted for the capstone:** these unfixed findings and
+    2 medium ones; root user in the container; Python packages outside basic
+    scanning. **No deployment blocker for Step 5.9.** Production
+    recommendations: non-root user, enhanced (Inspector) scanning, scheduled
+    rebuilds to pick up Debian fixes.
+- **Step 5.8 closed (D4 met):** build → gate → push, with the release image
+  evaluated and published unchanged through OIDC. Patched image
+  `claimsense/agents:cf6003d…` (digest `sha256:78c4c693…`) is the deployment
+  candidate; `1e894a7…` is kept for rollback.
 
