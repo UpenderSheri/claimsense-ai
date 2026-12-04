@@ -258,3 +258,72 @@ def test_console_branding_layout_and_loading_state():
     assert 'id="rec-elapsed"' in html and "%" not in html.split('id="rec-loading"')[1].split("</div>")[0]
     assert "Current status in the claims system (CMS)" in html and "AI-generated draft recommendation" in html
     assert "if (state.busy) return;" in script and "button.disabled = true;" in script
+
+
+# --- Executed frontend behaviour (Node DOM harness; real app.js + real index.html) ------
+
+import hashlib
+import json as _json
+import shutil
+import subprocess
+
+HARNESS = ROOT / "tests" / "support" / "console_dom_harness.js"
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is required to execute the console script")
+
+
+def run_console(script_path: Path) -> dict:
+    result = subprocess.run(["node", str(HARNESS), str(CONSOLE / "index.html"), str(script_path)],
+                            capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr
+    return _json.loads(result.stdout)
+
+
+@needs_node
+def test_claim_selection_recommendation_and_pdf_work_in_the_executed_console():
+    out = run_console(CONSOLE / "app.js")
+    assert out["errors"] == []
+    c = out["checks"]
+    assert c["signed_in"] and c["user_shown"] == "Alice Tran (alice)"
+    # Claim selection renders the claim (the regression reported after 5c8a26b).
+    assert c["claim_view_visible"] and c["empty_state_hidden"]
+    assert c["claim_title"] == "CLM-2024-1800" and c["cms_status"] == "Open"
+    assert c["claim_details_rows"] == 9 and c["policy_rows"] == 8
+    assert c["placeholder_visible_before"] and c["decision_hidden_before"]
+    # Loading state in the recommendation area; one request only; card afterwards.
+    assert c["loading_visible"] and c["button_disabled"] and c["placeholder_hidden_during"]
+    assert c["recommendation_requests"] == 1
+    assert c["loading_hidden_after"] and c["decision_visible"] and c["button_enabled_after"]
+    assert c["decision_text"] == "Approve" and c["net_payable"] == "$2,700.00"
+    assert "licensed adjuster" in c["confirmation"]
+    # PDF viewer and an honest 403.
+    assert c["pdf_modal_visible"] and c["pdf_src"].startswith("blob:") and c["pdf_modal_closed"]
+    assert c["forbidden_message"].startswith("Access denied")
+    assert out["calls"][:5] == ["POST /token", "GET /me", "GET /claims", "GET /policy-clauses", "GET /claims/CLM-2024-1800"]
+
+
+@needs_node
+def test_the_harness_catches_a_script_that_no_longer_matches_the_page(tmp_path):
+    """The reported failure: a script looking up an element the page no longer has."""
+    broken = (CONSOLE / "app.js").read_text(encoding="utf-8").replace(
+        'show($("rec-details"), false);\n  setError($("rec-error"), "");',
+        'show($("rec-view"), false);\n  setError($("rec-error"), "");', 1)
+    assert 'rec-view' in broken
+    path = tmp_path / "app.js"
+    path.write_text(broken, encoding="utf-8")
+    out = run_console(path)
+    assert out["errors"] and not out["checks"]["claim_view_visible"]
+
+
+def test_every_element_the_script_uses_exists_in_the_page():
+    html = (CONSOLE / "index.html").read_text(encoding="utf-8")
+    ids = set(re.findall(r'\bid="([^"]+)"', html))
+    used = set(re.findall(r'\$\("([a-z0-9-]+)"\)', (CONSOLE / "app.js").read_text(encoding="utf-8")))
+    assert used and used <= ids, sorted(used - ids)
+
+
+def test_asset_urls_carry_the_current_content_hash():
+    """A browser can never pair the page with a cached, outdated script or stylesheet."""
+    html = (CONSOLE / "index.html").read_text(encoding="utf-8")
+    for name in ("app.js", "styles.css"):
+        digest = hashlib.sha256((CONSOLE / name).read_bytes()).hexdigest()[:12]
+        assert f'{name}?v={digest}"' in html, f"update the ?v= hash of {name} in index.html"
