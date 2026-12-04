@@ -1057,6 +1057,9 @@ Two live recommendations matched the labels: CLM-2024-1800 approve $2,700, and
 CLM-2024-1873 route to SIU $30,200. Cost $0.0045.
 
 **Ledger:** prior $2.6023 + $0.0045 = **$2.6068** of $5.00 (remaining $2.3932).
+The owner's browser check added one more recommendation (CLM-2024-1800), about
+$0.002 (estimated from the same claim's measured cost). Ledger ≈ **$2.609**
+(remaining ≈ $2.391).
 
 ## Targeted evaluation subsets
 

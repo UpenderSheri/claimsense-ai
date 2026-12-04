@@ -347,6 +347,22 @@ locally:
   recommendation, 1 per PDF). Refused requests have none.
 - **Cost:** $0.0045.
 
+**Browser and application-audit verification (Step 8c, owner):**
+
+- **Browser:** alice signed in with her **AWS password**; header Alice Tran ·
+  Adjuster; exactly 6 claims. CLM-2024-1800: the 4-page repair estimate PDF
+  (DOC-00073) opened; recommendation **Approve, $2,700** ($3,200 covered minus
+  the $500 deductible), with the CLS-PAY-012 confirmation line. Quota went
+  from 1 to 2 of 25. Sign-out worked.
+- **Application audit** in CloudWatch `/claimsense/app` (codes only):
+  - `claims:list` 7 allowed;
+  - `claims:read` 5 allowed, 1 denied (AC-5);
+  - `claims:recommend` 3 allowed, 1 denied (AC-5);
+  - `documents:view` 4 allowed, 1 denied;
+  - login 2 allowed, 1 denied (wrong password);
+  - `token_validation` 5 denied;
+  - `run_claim_workflow` 3 successes.
+
 **Custom domain** (after the service exists): ACM certificate for
 `claimadvisor.ai`, validated by a DNS-only CNAME in Cloudflare; the
 certificate is added to the Express load balancer's HTTPS listener;
