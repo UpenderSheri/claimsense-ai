@@ -2274,3 +2274,30 @@ also need to verify a recommendation against the supporting documents.
 - A recommendation from the console is the same audited workflow as before.
 - The MCP Lambda must be redeployed (contract 2.1) before the deployed API uses
   it. The client refuses older servers.
+
+### Addendum (release run 47357572000: the quota blocked the evaluation)
+
+- **Run #15** ([47357572000](https://github.com/UpenderSheri/claimsense-ai/actions/runs/47357572000),
+  `584b7c9`): **the gate failed** and nothing was published.
+  - All 150 cases completed: 103 pass, 47 fail.
+  - **46 failures were HTTP 429** from the new per-user daily quota (default
+    25). The evaluation sends 64 recommendations as alice, 30 as david and 27
+    as carol through the API.
+  - Of the 104 cases the quota did not block, 103 passed. The one real
+    failure, SYN-BND-024, is a G-30 approve→review that also occurred in the
+    passing `cf6003d` run.
+  - 0 false approvals, 0 figure mismatches. Cost $0.1173.
+  - The offline tests missed it, because they reset the quota per test and
+    none sent more than 25 recommendations for one user.
+- **Fix (evaluation tooling only).** `run_cases` gives its isolated app a
+  quota of exactly *cases × repeats*, inside its scoped run environment, and
+  resets the counters at the start and end of the run. The variable is
+  restored on exit. The deployed application never runs the runner, and its
+  default stays 25.
+- **Tests:**
+  - the runner sends 30 recommendations for alice with no 429 (this test
+    fails without the fix), and nothing carries over afterwards;
+  - the runner's quota equals the run size and the previous value is
+    restored;
+  - the application still enforces the default (25 × 200, then 429 with the
+    workflow called only 25 times, audited).

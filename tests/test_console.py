@@ -348,3 +348,15 @@ def test_console_is_always_revalidated_and_api_responses_are_never_stored(client
     alice = login("alice")
     for path in ("/me", "/claims", f"/claims/{ALICE_CLAIM}", f"/claims/{ALICE_CLAIM}/documents/{ALICE_DOC}/pdf"):
         assert client.get(path, headers=alice).headers["Cache-Control"] == "no-store", path
+
+
+def test_application_enforces_the_default_quota_before_any_model_call(client, login, audit_records):
+    """The deployed default (25 per user per UTC day) still applies outside evaluations."""
+    assert quota.QUOTA_ENV not in __import__("os").environ
+    alice = login("alice")
+    with patch("api.main.run_claim_workflow", return_value={"claim_id": ALICE_CLAIM}) as workflow:
+        statuses = [client.post(f"/claims/{ALICE_CLAIM}/recommendation", headers=alice).status_code
+                    for _ in range(quota.DEFAULT_DAILY_QUOTA + 1)]
+    assert statuses == [200] * 25 + [429]
+    assert workflow.call_count == 25                                # the 26th never reached MCP, RAG or agents
+    assert sum(r["reason_code"] == "daily_quota_exceeded" for r in audit_records()) == 1

@@ -7,6 +7,7 @@ evaluation cases.
 """
 
 import json
+import os
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -194,3 +195,44 @@ def test_command_line_writes_a_report(tmp_path):
     report = json.loads((tmp_path / "out" / "report.json").read_text())
     assert report["cases"][0]["status"] == "pass" and report["gate"]["verdict"] == "invalid_for_gate"
     assert main(["--dataset", str(path), "--mode", "live", "--out", str(tmp_path / "x")]) == 2  # no --allow-live
+
+
+# --- Step 5.9 (ADR-033): the daily cost brake never blocks an evaluation --------------
+
+def test_runner_sends_more_than_25_recommendations_for_one_user_without_429(tmp_path, monkeypatch):
+    """Release run 47357572000 failed: the production quota (25 per user per day)
+    returned 429 to the evaluation (alice made 64 requests). The runner now gives its
+    own isolated app a quota of cases x repeats, scoped to the run."""
+    from services import quota
+
+    monkeypatch.delenv(quota.QUOTA_ENV, raising=False)
+    cases = [c for c in load_dataset("evals/datasets/acceptance_150.jsonl").cases
+             if c.input.user == "alice" and c.expectations.http_status == 200][:30]
+    assert len(cases) == 30 > quota.DEFAULT_DAILY_QUOTA
+
+    outcomes = eval_runner.run_cases(cases, "deterministic", workdir=tmp_path / "work")
+
+    statuses = [o.http_status for o in outcomes]
+    assert 429 not in statuses and statuses == [200] * 30
+    # Nothing carries over: the variable is restored and the counters are reset.
+    assert quota.QUOTA_ENV not in os.environ
+    assert quota.usage("alice") == (0, quota.DEFAULT_DAILY_QUOTA)
+
+
+def test_runner_quota_is_exactly_the_run_size_and_only_during_the_run(tmp_path, monkeypatch):
+    from services import quota
+
+    monkeypatch.setenv(quota.QUOTA_ENV, "7")                       # e.g. a deployment value
+    seen = []
+    real = quota.try_consume
+
+    def spy(user_id):
+        seen.append(quota.daily_limit())
+        return real(user_id)
+
+    monkeypatch.setattr(quota, "try_consume", spy)
+    cases = [c for c in load_dataset("evals/datasets/acceptance_150.jsonl").cases
+             if c.input.user == "alice" and c.expectations.http_status == 200][:3]
+    eval_runner.run_cases(cases, "deterministic", workdir=tmp_path / "work", repeats=2)
+    assert seen == [6] * 6                                          # cases x repeats
+    assert os.environ[quota.QUOTA_ENV] == "7"                       # restored afterwards

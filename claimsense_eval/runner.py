@@ -33,6 +33,7 @@ from claimsense_eval.cost import cost_usd, load_pricing, load_settings, usage_of
 from claimsense_eval.loader import sha256_file
 from claimsense_eval.schema import EvalCase
 from claimsense_eval.scoring import DETERMINISTIC, LIVE, MOCKED, CaseOutcome
+from services import quota
 
 MODES = (DETERMINISTIC, MOCKED, LIVE)
 WORKFLOW = "claimsense_agents.run_claim_workflow"
@@ -151,7 +152,13 @@ def run_cases(cases, mode: str, *, allow_live: bool = False, workdir=None, repea
             "CLAIMSENSE_ACCESS_AUDIT_FILE": work / "access_audit.jsonl",
             "CLAIMSENSE_ACCESS_AUDIT_SINK": "file",
             "CLAIMSENSE_MCP_URL": None,                           # local MCP server only (ADR-018)
+            # Step 5.9 (ADR-033): the per-user daily cost brake must never refuse an
+            # evaluation request; this run's own app gets exactly the run's size.
+            # Scoped to this run (restored on exit); the deployed default is untouched.
+            quota.QUOTA_ENV: max(len(cases) * repeats, 1),
         }))
+        quota.reset()                                             # counters start at zero for this run ...
+        stack.callback(quota.reset)                               # ... and leave nothing behind
         stack.enter_context(patch("services.audit_logger.AUDIT_FILE", work / "claim_audit.jsonl"))
 
         from fastapi.testclient import TestClient

@@ -945,6 +945,35 @@ checks 74 of 74 in the checkout and in the image.
 **Ledger after this run:** prior $2.1250 + $0.1748 = **$2.2998** of $5.00
 (remaining $2.7002).
 
+## Step 5.9: release run on `584b7c9` (gate failed: quota)
+
+Run [47357572000](https://github.com/UpenderSheri/claimsense-ai/actions/runs/47357572000)
+(#15), manual on `main`, $1.60 cap. **The gate failed; nothing was published.**
+
+- **150 of 150 cases completed:** 103 pass, 47 fail. HTTP: 96 × 200, **46 × 429**,
+  8 × 403.
+- **Cause:** the Step 5.9 per-user daily quota (default 25) refused
+  evaluation requests (alice 39, david 5, carol 2), starting at SYN-COV-003.
+  This was an application configuration conflict, not the model or the
+  infrastructure.
+- **Mandatory metrics:**
+  - failed through the 429s: AC-2 overall 0.6867, clear 0.4545, edge 0.625;
+    AC-7 adversarial 0.6286; security 0.8 (three expected-200 cases got 429;
+    all expected 403s were correct);
+  - passed: 0 figure mismatches, AC-3 4/4, 0 out-of-retrieval citations,
+    **0 false approvals**, 0 missing confirmation lines, 0 state changes,
+    senior confirmation.
+- **Excluding the 429s:** 103/104 pass. The failure is SYN-BND-024 (G-30), as
+  in the `cf6003d` run.
+- **Cost:** $0.1173 (refused cases made no model calls). p95 14.7 s.
+- **Evidence:** the GitHub artifact `eval-gate-584b7c9…`, and a local,
+  git-ignored copy in `reports/ci-run-47357572000/`.
+- **Fix:** see the ADR-033 addendum (the runner scopes an evaluation-sized
+  quota).
+
+**Ledger after this run:** prior $2.2998 + $0.1173 = **$2.4171** of $5.00
+(remaining $2.5829).
+
 ## Targeted evaluation subsets
 
 `evals/datasets/subsets/*.jsonl` hold verbatim lines of `acceptance_150.jsonl`
