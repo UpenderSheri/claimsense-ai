@@ -1040,6 +1040,11 @@ image `sha256:7fd214c3…`; PDF checks 74 of 74 in the checkout and in the image
     reserved concurrency of 2. The API fails safe (502 for claim reads, 500
     for a recommendation, no partial data).
 - **Cost:** $0.0081 (live recommendations).
+- **Concurrency fix:** the account quota was verified (1000, 998
+  unreserved) and the cap raised to **5** (redeploy 20261204T201045Z, read
+  back as 5). Re-test with no model calls: 3 concurrent claim reads gave
+  200 ×3 (twice) and 5 concurrent gave 200 ×5. Evidence in
+  `aws/evidence/personal/*-concurrency/`.
 
 **Ledger:** prior $2.5942 + $0.0081 = **$2.6023** of $5.00 (remaining $2.3977).
 
