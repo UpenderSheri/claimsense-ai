@@ -1016,6 +1016,33 @@ image `sha256:7fd214c3…`; PDF checks 74 of 74 in the checkout and in the image
 **Ledger after this run:** prior $2.4171 + $0.1771 = **$2.5942** of $5.00
 (remaining $2.4058).
 
+## Step 5.9: MCP Lambda (contract 2.1) live verification and load test
+
+- **Redeployed** `claimsense-mcp` from the pinned ZIP (OpenTelemetry 1.45.3)
+  on 2026-12-04 19:19 UTC. The SSM secret, role, log group and Function URL
+  were kept; reserved concurrency 2.
+- **Live contract 2.1 checks** (`aws/evidence/personal/*-contract21/`):
+  - 4 tools; no token parameter; bob reads CLM-2024-2019 (5 documents, holder
+    fields withheld);
+  - alice is FORBIDDEN on david's claim and its PDF; no or forged token gives
+    UNAUTHENTICATED;
+  - alice's own PDF is served (`%PDF-`); a pending document is "not
+    available"; a foreign document ID is "not found";
+  - exactly one CloudWatch audit record per tool call; no JWTs or holder
+    names in the logs.
+- **Load test** (`aws/evidence/personal/*-load/`): the release runtime
+  calling the deployed Lambda, with real model calls.
+  - Container memory: **213 MiB idle, 263 MiB peak**, with 3 concurrent
+    recommendations.
+  - Decisions matched the labels (1800 approve, 1873 SIU, 2895 review, 3041
+    approve).
+  - **Finding:** a third concurrent MCP session is refused by the Lambda's
+    reserved concurrency of 2. The API fails safe (502 for claim reads, 500
+    for a recommendation, no partial data).
+- **Cost:** $0.0081 (live recommendations).
+
+**Ledger:** prior $2.5942 + $0.0081 = **$2.6023** of $5.00 (remaining $2.3977).
+
 ## Targeted evaluation subsets
 
 `evals/datasets/subsets/*.jsonl` hold verbatim lines of `acceptance_150.jsonl`
