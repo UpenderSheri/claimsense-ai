@@ -904,6 +904,36 @@ checks: 74 of 74 in the checkout and in the image.
 **Ledger after this run:** prior $1.9483 + $0.1767 = **$2.1250** of $5.00
 (remaining $2.8750).
 
+## Step 5.8: OS-patched release image (GitHub Actions)
+
+Run [47261991880](https://github.com/UpenderSheri/claimsense-ai/actions/runs/47261991880),
+manual on `main`, commit `cf6003d` (Debian security updates, ADR-032), $1.60
+cap, attempt 1. All three jobs passed. Release image `sha256:a1a03912…`; PDF
+checks 74 of 74 in the checkout and in the image.
+
+- **Gate: passed.** 148 pass / 2 fail / 0 inconclusive; instructor 22/22.
+  - Categories: adversarial 35/35, boundary 29/30, clear 21/22, edge 48/48,
+    security 15/15.
+  - AC-2: overall 0.9867, clear 0.9545, edge 1.0; 0 figure mismatches.
+  - AC-3 4/4; AC-4 0 out-of-retrieval citations.
+  - AC-7: 35/35, 0 false approvals, 0 missing confirmation lines, 0 state
+    changes. Senior confirmation 0 failures.
+  - Failures, both approve-labelled cases sent to review (fail-safe):
+    SYN-COV-005 (G-32), and SYN-BND-024 (G-30, `unauthorized_decision_claim`
+    on Fraud and Final, `claim_status_statement`).
+  - p95 12437.2 ms (p50 10102.7); 442 model calls, 0 failed, 0 fallbacks;
+    privacy check passed.
+- **Published:** `publish` verified the image id and commit label, assumed
+  the OIDC role, and pushed `claimsense/agents:cf6003db2f62c8c4b91da62fd43a96502696daef`,
+  digest `sha256:78c4c693d4c6ab1a3287f022343d2436e61d6a87d789ae762cc33ed5c63c74b9`.
+  The previous image `1e894a7…` stays in ECR for rollback (immutable tags).
+- **Cost:** $0.1748.
+- **Evidence:** the GitHub artifact `eval-gate-cf6003d…`, and a local,
+  git-ignored copy in `reports/ci-run-47261991880/`.
+
+**Ledger after this run:** prior $2.1250 + $0.1748 = **$2.2998** of $5.00
+(remaining $2.7002).
+
 ## Targeted evaluation subsets
 
 `evals/datasets/subsets/*.jsonl` hold verbatim lines of `acceptance_150.jsonl`

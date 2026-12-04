@@ -2184,4 +2184,9 @@ gate are unchanged.
     user; Inspector enhanced scanning or `pip-audit`; scheduled rebuilds.
   - **Publishing:** the patched image needs one more gated CI run, because
     an image is only ever published after it passes the gate.
+- **Patched image gated and published (run 47261991880, `cf6003d`).** Gate
+  passed (148/150; the failures are G-32 SYN-COV-005 and G-30 SYN-BND-024,
+  both fail-safe reviews), p95 12.4 s, $0.1748. Pushed
+  `claimsense/agents:cf6003d…`, digest `sha256:78c4c693…`. The earlier
+  `1e894a7…` image is kept for rollback.
 
