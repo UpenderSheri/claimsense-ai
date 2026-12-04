@@ -98,6 +98,15 @@ websocket-client==1.9.2
 chromadb==1.5.9
 openai==3.19.0
 openai-agents==0.22.3
+# OpenTelemetry (transitive via chromadb/fastapi) pinned to the versions inside the gated
+# release image (run 47375152516). 1.46.0 breaks fastapi 0.162's request telemetry.
+opentelemetry-api==1.45.3
+opentelemetry-exporter-otlp-common==0.66b3
+opentelemetry-exporter-otlp-proto-common==1.45.3
+opentelemetry-exporter-otlp-proto-grpc==1.45.3
+opentelemetry-proto==1.45.3
+opentelemetry-sdk==1.45.3
+opentelemetry-semantic-conventions==0.66b3
 pydantic==2.13.5
 pytest==9.1.1
 pymupdf==1.27.1

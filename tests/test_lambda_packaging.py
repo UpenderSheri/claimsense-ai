@@ -34,7 +34,8 @@ def test_lambda_requirements_are_minimal_and_match_main_pins():
     lambda_pins = pins(ROOT / "requirements-mcp-lambda.txt")
     main_pins = pins(ROOT / "requirements.txt")
 
-    assert set(lambda_pins) == {"mcp", "pymupdf", "pyjwt", "argon2-cffi", "fastapi", "uvicorn"}
+    assert set(lambda_pins) == {"mcp", "pymupdf", "pyjwt", "argon2-cffi", "fastapi", "uvicorn",
+                                "opentelemetry-api"}   # transitive of fastapi, pinned (release image version)
     for name, version in lambda_pins.items():
         assert main_pins.get(name) == version, f"{name} pin differs from requirements.txt"
     for heavy in ("openai", "openai-agents", "chromadb", "boto3", "jupyterlab", "pytest"):
