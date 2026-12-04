@@ -33,12 +33,14 @@ EVENTS = {"login", "token_validation", "authorization", "workflow", "mcp_call"}
 RESULTS = {"allowed", "denied", "success", "error"}
 # SoW MCP contract AuditRecord: result is allowed | denied | error.
 MCP_RESULTS = {"allowed", "denied", "error"}
-# Version of OUR three-tool MCP contract (get_claim, get_policy, get_documents),
+# Version of OUR MCP contract (get_claim, get_policy, get_documents, get_document_pdf),
 # recorded on every line so audit queries survive a contract change.
 # 2.0 (Step 5.3E): breaking changes under contract §6 - get_documents returns
 # an envelope {contract_version, claim_id, documents, count}, contract document
 # ids, null text unless OCR Completed, and no holder/access/user fields.
-CONTRACT_VERSION = "claimsense-mcp-2.0"
+# 2.1 (Step 5.9): additive - get_document_pdf (the original PDF of an inventory
+# document whose OCR is Completed, for authorized human review in the console).
+CONTRACT_VERSION = "claimsense-mcp-2.1"
 MAX_VALUE_LENGTH = 200
 
 _write_lock = threading.Lock()

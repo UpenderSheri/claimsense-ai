@@ -52,3 +52,18 @@ care.
   records, same timestamp).
 
 RTM: G-26.
+
+## 2026-12-04: local console verification (Step 5.9)
+
+- **2 records appended** to `logs/claim_audit.jsonl` (lines 807–808; the log
+  had 806 lines, the last dated 2026-12-02 and unrelated):
+  - 04:58:13 UTC, CLM-2024-1873, `route_specialist`;
+  - 04:58:15 UTC, CLM-2024-1800, `flag_review`.
+  Both have `engine: rules` and `ai_analysis_status: failed`.
+- **Source:** a local, zero-cost verification server for the new console (real
+  API and stdio MCP, OpenAI replaced by the test suite's fake server), started
+  from the project directory. The decision-log path is relative
+  (`logs/claim_audit.jsonl`), so the records went to the real log. No real
+  model call is behind them.
+- **Handling:** preserved unchanged, as for the earlier entries. Later local
+  demos run in a container, so nothing is written to the host's `logs/`.

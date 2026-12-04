@@ -1,0 +1,243 @@
+"""Step 5.9: evaluator console and its read-only endpoints (offline, no OpenAI).
+
+The API endpoints run against the REAL stdio MCP server (JWT forwarded,
+verified again, RBAC and one audit record per MCP call). Recommendations are
+mocked where they appear (quota tests); no model is called.
+"""
+
+import asyncio
+import base64
+import re
+from contextlib import asynccontextmanager
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+
+from mcp_client import client as mcp_client
+from mcp_server import server
+from mcp_server.access import REQUEST_ID_META_KEY, TOKEN_META_KEY
+from services import quota
+from services.access_audit import CONTRACT_VERSION
+from services.auth import create_access_token, get_user
+from services.rbac import accessible_claim_ids, check_claim_access
+
+ROOT = Path(__file__).resolve().parents[1]
+CONSOLE = ROOT / "app" / "console"
+ALICE_CLAIM, ALICE_DOC, ALICE_PENDING_CLAIM, ALICE_PENDING_DOC = "CLM-2024-1800", "DOC-00001", "CLM-2024-2092", "DOC-00018"
+DAVID_CLAIM = "CLM-2024-2019"
+OTHER_CLAIM_DOC = "DOC-00017"             # belongs to CLM-2024-2092, not CLM-2024-1800
+GENERIC_403 = "Access to this claim is denied."
+
+
+@pytest.fixture(autouse=True)
+def _fresh_quota(monkeypatch):
+    quota.reset()
+    monkeypatch.delenv(quota.QUOTA_ENV, raising=False)
+    monkeypatch.delenv("CLAIMSENSE_DOCUMENT_VIEWERS", raising=False)
+    yield
+    quota.reset()
+
+
+def mcp_records(audit_records):
+    return [r for r in audit_records() if r["event"] == "mcp_call"]
+
+
+# --- Profile and claim list ------------------------------------------------------
+
+@pytest.mark.parametrize("user, role", [("alice", "Adjuster"), ("bob", "Senior Adjuster"),
+                                        ("carol", "Fraud Investigator (SIU)"), ("david", "Adjuster"),
+                                        ("eve", "Total Loss Appraiser")])
+def test_me_shows_the_users_own_name_and_role(client, login, user, role):
+    response = client.get("/me", headers=login(user))
+    assert response.status_code == 200
+    body = response.json()
+    assert body["user_id"] == user and body["role"] == role and body["name"]
+    assert body["can_view_documents"] is True
+    assert body["recommendations_today"] == 0 and body["daily_recommendation_limit"] == quota.DEFAULT_DAILY_QUOTA
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.parametrize("user", ["alice", "bob", "carol", "david", "eve"])
+def test_claim_list_is_exactly_the_rbac_decision(client, login, audit_records, user):
+    response = client.get("/claims", headers=login(user))
+    assert response.status_code == 200
+    ids = [c["claim_id"] for c in response.json()["claims"]]
+    assert ids == accessible_claim_ids(user) and ids
+    for claim_id in ids:
+        assert check_claim_access(user, claim_id).allowed
+    assert [r["action"] for r in audit_records() if r["event"] == "authorization"] == ["claims:list"]
+
+
+@pytest.mark.parametrize("path", ["/me", "/claims", f"/claims/{ALICE_CLAIM}", "/policy-clauses",
+                                  f"/claims/{ALICE_CLAIM}/documents/{ALICE_DOC}/pdf"])
+def test_every_console_endpoint_requires_a_valid_token(client, path):
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers={"Authorization": "Bearer not-a-jwt"}).status_code == 401
+
+
+# --- Claim details through MCP ---------------------------------------------------
+
+def test_claim_details_come_from_mcp_without_ocr_text(client, login, audit_records):
+    response = client.get(f"/claims/{ALICE_CLAIM}", headers=login("alice"))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["claim"]["claim_id"] == ALICE_CLAIM and body["policy"]["policy_id"]
+    assert body["contract_version"] == CONTRACT_VERSION == "claimsense-mcp-2.1"
+    assert body["documents"] and all("content" not in d for d in body["documents"])
+    assert {"holder", "access", "assigned_adjuster"}.isdisjoint(body["claim"])
+    assert {"holder_first", "holder_last"}.isdisjoint(body["policy"])
+    assert [(r["tool"], r["user_id"], r["result"]) for r in mcp_records(audit_records)] == [
+        ("get_claim", "alice", "allowed"), ("get_policy", "alice", "allowed"), ("get_documents", "alice", "allowed")]
+
+
+def test_claim_details_of_another_users_claim_are_refused_before_mcp(client, login, audit_records):
+    response = client.get(f"/claims/{DAVID_CLAIM}", headers=login("alice"))
+    assert response.status_code == 403 and response.json() == {"detail": GENERIC_403}
+    assert "david" not in response.text
+    assert mcp_records(audit_records) == []
+    denied = [r for r in audit_records() if r["event"] == "authorization"]
+    assert [(r["action"], r["result"]) for r in denied] == [("claims:read", "denied")]
+
+
+# --- PDF viewing ---------------------------------------------------------------------
+
+def pdf_url(claim_id, doc_id):
+    return f"/claims/{claim_id}/documents/{doc_id}/pdf"
+
+
+def test_authorized_evaluator_gets_the_original_pdf(client, login, audit_records):
+    response = client.get(pdf_url(ALICE_CLAIM, ALICE_DOC), headers=login("alice"))
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.content.startswith(b"%PDF-")
+    assert response.headers["Content-Disposition"] == f'inline; filename="{ALICE_DOC}.pdf"'
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    [record] = mcp_records(audit_records)
+    assert (record["tool"], record["user_id"], record["resource_id"], record["result"]) == (
+        "get_document_pdf", "alice", f"{ALICE_CLAIM}/{ALICE_DOC}", "allowed")
+
+
+def test_pending_unknown_and_foreign_documents_are_never_served(client, login):
+    alice = login("alice")
+    assert client.get(pdf_url(ALICE_PENDING_CLAIM, ALICE_PENDING_DOC), headers=alice).status_code == 409
+    assert client.get(pdf_url(ALICE_CLAIM, "DOC-99999"), headers=alice).status_code == 404
+    assert client.get(pdf_url(ALICE_CLAIM, OTHER_CLAIM_DOC), headers=alice).status_code == 404   # inventory only
+    assert client.get(pdf_url(ALICE_CLAIM, "..%2Fsecrets"), headers=alice).status_code == 404
+
+
+def test_pdf_of_an_unauthorized_claim_is_refused_before_mcp(client, login, audit_records):
+    response = client.get(pdf_url(DAVID_CLAIM, "DOC-00007"), headers=login("alice"))
+    assert response.status_code == 403 and response.json() == {"detail": GENERIC_403}
+    assert mcp_records(audit_records) == []
+
+
+def test_accounts_outside_the_viewer_list_cannot_open_pdfs(client, login, audit_records, monkeypatch):
+    monkeypatch.setenv("CLAIMSENSE_DOCUMENT_VIEWERS", "bob")
+    alice = login("alice")
+    response = client.get(pdf_url(ALICE_CLAIM, ALICE_DOC), headers=alice)
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Document viewing is not enabled for this account."}
+    assert client.get("/me", headers=alice).json()["can_view_documents"] is False
+    assert client.get(f"/claims/{ALICE_CLAIM}", headers=alice).json()["can_view_documents"] is False
+    assert mcp_records(audit_records)[-3:] and all(r["tool"] != "get_document_pdf" for r in mcp_records(audit_records))
+    assert any(r["reason_code"] == "document_viewing_not_enabled" for r in audit_records())
+
+
+# --- MCP tool directly: independent authentication and RBAC ---------------------------
+
+def mcp_ctx(token=None):
+    meta = {k: v for k, v in {TOKEN_META_KEY: token, REQUEST_ID_META_KEY: "req-test"}.items() if v}
+    return SimpleNamespace(request_context=SimpleNamespace(meta=meta or None))
+
+
+def test_mcp_pdf_tool_verifies_the_jwt_and_rbac_itself(api_env):
+    assert server.get_document_pdf(ALICE_CLAIM, ALICE_DOC, mcp_ctx())["error"]["code"] == "UNAUTHENTICATED"
+    assert server.get_document_pdf(ALICE_CLAIM, ALICE_DOC, mcp_ctx("forged.jwt.value"))["error"]["code"] == "UNAUTHENTICATED"
+    alice = create_access_token(get_user("alice"))
+    assert server.get_document_pdf(DAVID_CLAIM, "DOC-00007", mcp_ctx(alice))["error"]["code"] == "FORBIDDEN"
+    ok = server.get_document_pdf(ALICE_CLAIM, ALICE_DOC, mcp_ctx(alice))
+    assert ok["available"] is True and ok["contract_version"] == CONTRACT_VERSION
+    assert base64.b64decode(ok["content_base64"]).startswith(b"%PDF-")
+
+
+# --- Client contract checks (fail closed) ---------------------------------------------
+
+@pytest.mark.parametrize("payload, problem", [
+    ({"contract_version": "claimsense-mcp-1.0", "claim_id": ALICE_CLAIM, "document_id": ALICE_DOC}, "version"),
+    ({"contract_version": CONTRACT_VERSION, "claim_id": "CLM-OTHER", "document_id": ALICE_DOC}, "match"),
+    ({"contract_version": CONTRACT_VERSION, "claim_id": ALICE_CLAIM, "document_id": ALICE_DOC, "available": True,
+      "size_bytes": 5, "content_base64": base64.b64encode(b"hello").decode()}, "malformed"),
+])
+def test_client_refuses_mismatched_pdf_responses(payload, problem, monkeypatch):
+    @asynccontextmanager
+    async def fake_session():
+        yield object()
+
+    async def fake_call(session, tool, arguments):
+        return payload
+
+    monkeypatch.setattr(mcp_client, "open_session", fake_session)
+    monkeypatch.setattr(mcp_client, "call_tool_checked", fake_call)
+    with pytest.raises(mcp_client.MCPContractError):
+        asyncio.run(mcp_client.get_document_pdf(ALICE_CLAIM, ALICE_DOC))
+
+
+# --- Quota -----------------------------------------------------------------------------
+
+def test_daily_quota_returns_429_before_the_workflow(client, login, audit_records, monkeypatch):
+    monkeypatch.setenv(quota.QUOTA_ENV, "1")
+    alice = login("alice")
+    with patch("api.main.run_claim_workflow", return_value={"claim_id": ALICE_CLAIM}) as workflow:
+        assert client.post(f"/claims/{DAVID_CLAIM}/recommendation", headers=alice).status_code == 403  # not counted
+        assert client.post(f"/claims/{ALICE_CLAIM}/recommendation", headers=alice).status_code == 200
+        second = client.post(f"/claims/{ALICE_CLAIM}/recommendation", headers=alice)
+        assert workflow.call_count == 1
+    assert second.status_code == 429
+    assert second.json() == {"detail": "Daily recommendation limit reached (1 per day). Try again tomorrow."}
+    assert any(r["reason_code"] == "daily_quota_exceeded" and r["user_id"] == "alice" for r in audit_records())
+    bob = login("bob")                                                  # per user
+    with patch("api.main.run_claim_workflow", return_value={"claim_id": ALICE_CLAIM}):
+        assert client.post(f"/claims/{ALICE_CLAIM}/recommendation", headers=bob).status_code == 200
+
+
+@pytest.mark.parametrize("raw, expected", [(None, 25), ("", 25), ("3", 3), ("-1", 0), ("lots", 0)])
+def test_quota_configuration_fails_closed(raw, expected, monkeypatch):
+    if raw is None:
+        monkeypatch.delenv(quota.QUOTA_ENV, raising=False)
+    else:
+        monkeypatch.setenv(quota.QUOTA_ENV, raw)
+    assert quota.daily_limit() == expected
+
+
+# --- Static console ----------------------------------------------------------------------
+
+def test_console_is_served_with_a_strict_content_security_policy(client):
+    root = client.get("/", follow_redirects=False)
+    assert root.status_code in (302, 307) and root.headers["location"] == "/console/"
+    page = client.get("/console/")
+    assert page.status_code == 200 and "ClaimSense AI" in page.text
+    csp = page.headers["Content-Security-Policy"]
+    assert "script-src 'self'" in csp and "frame-ancestors 'none'" in csp and "object-src 'none'" in csp
+    assert page.headers["X-Frame-Options"] == "DENY"
+    for asset in ("app.js", "styles.css"):
+        assert client.get(f"/console/{asset}").status_code == 200
+
+
+def test_console_files_hold_no_secrets_inline_code_or_html_injection():
+    html = (CONSOLE / "index.html").read_text(encoding="utf-8")
+    script = (CONSOLE / "app.js").read_text(encoding="utf-8")
+    everything = html + script + (CONSOLE / "styles.css").read_text(encoding="utf-8")
+    assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html)         # no inline script (CSP)
+    assert " style=" not in html and " on" + "click=" not in html          # no inline style / handlers
+    assert "innerHTML" not in script and "insertAdjacentHTML" not in script and "eval(" not in script
+    assert "localStorage" not in script and "sessionStorage" not in script and "document.cookie" not in script
+    assert not re.search(r"sk-[A-Za-z0-9_-]{16,}|eyJ[A-Za-z0-9_-]{10,}\.|AKIA[A-Z0-9]{16}", everything)
+    assert not re.search(r"(?i)password\s*[:=]\s*['\"][^'\"]+['\"]", everything)
+
+
+def test_policy_clause_titles_are_available_to_signed_in_users(client, login):
+    clauses = client.get("/policy-clauses", headers=login("bob")).json()["clauses"]
+    assert len(clauses) == 12 and all(re.fullmatch(r"CLS-[A-Z]+-\d{3}", k) for k in clauses)

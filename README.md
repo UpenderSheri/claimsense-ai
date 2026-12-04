@@ -226,6 +226,22 @@ export CLAIMSENSE_ACCESS_TOKEN=$(python scripts/get_token.py bob)
 docker run --rm -e CLAIMSENSE_JWT_SECRET -e CLAIMSENSE_ACCESS_TOKEN claimsense-ai python -m mcp_client.test_client
 ```
 
+## Evaluator console (ADR-033)
+
+Run the API (or the Docker image) and open `http://127.0.0.1:8000/`. Sign in as
+`alice`, `bob`, `carol`, `david` or `eve`, pick an authorized claim, check its
+documents and generate a recommendation. See
+[docs/demo_guide.md](docs/demo_guide.md) for sample claims of every outcome and
+how to verify them.
+
+- The claim list, claim details and PDFs are subject to the same JWT, two-layer
+  RBAC and audit as recommendations; details and PDFs come through MCP
+  (contract 2.1).
+- PDFs: only for `CLAIMSENSE_DOCUMENT_VIEWERS` (default: the five instructor
+  accounts), and only for OCR-Completed inventory documents.
+- `CLAIMSENSE_DAILY_RECOMMENDATION_QUOTA` (default 25 per user per UTC day) is
+  kept in memory; it resets on restart.
+
 ## CI/CD: build -> eval gate -> ECR (SoW D4, ADR-032)
 
 `.github/workflows/ci.yml` has three jobs:

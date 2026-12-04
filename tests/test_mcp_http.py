@@ -38,7 +38,10 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = json.loads((ROOT / "data" / "instructor" / "claimsense_data.json").read_text(encoding="utf-8"))
 AC5_CLAIM = "CLM-2024-2019"     # bob allowed, alice denied
 SHARED_CLAIM = "CLM-2024-1800"  # alice and bob allowed
-TOOLS = ["get_claim", "get_policy", "get_documents"]
+TOOLS = ["get_claim", "get_policy", "get_documents"]          # the workflow's three tools
+# Step 5.9 (contract 2.1): the full listing adds the console's read-only PDF tool.
+LISTED_TOOLS = TOOLS + ["get_document_pdf"]
+TOOL_PARAMETERS = {tool: ["claim_id"] for tool in TOOLS} | {"get_document_pdf": ["claim_id", "document_id"]}
 
 
 # --- Real HTTP server fixture -----------------------------------------------------
@@ -185,9 +188,9 @@ def test_tools_list_over_http_exposes_no_token_parameter(http_mcp, monkeypatch):
                 return (await session.list_tools()).tools
 
     tools = asyncio.run(asyncio.wait_for(list_tools(), timeout=30))
-    assert [tool.name for tool in tools] == TOOLS
-    for tool in tools:
-        assert list(tool.input_schema.get("properties", {})) == ["claim_id"]
+    assert [tool.name for tool in tools] == LISTED_TOOLS
+    for tool in tools:   # identity comes only from the Authorization header, never a parameter
+        assert list(tool.input_schema.get("properties", {})) == TOOL_PARAMETERS[tool.name]
 
 
 def test_tools_call_over_http_with_project_client(http_mcp, monkeypatch):
@@ -312,7 +315,7 @@ def test_unauthenticated_endpoints_expose_no_claim_data(http_mcp):
         assert leaked(unescaped(text), values) == []
 
     tools = json.loads(probes[0][1])["result"]["tools"]
-    assert [tool["name"] for tool in tools] == TOOLS  # metadata only
+    assert [tool["name"] for tool in tools] == LISTED_TOOLS  # metadata only
 
 
 def test_wrong_host_header_rejected_before_any_tool_runs(http_mcp, tokens):

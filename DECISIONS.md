@@ -2212,3 +2212,65 @@ gate are unchanged.
   `claimsense/agents:cf6003d…` (digest `sha256:78c4c693…`) is the deployment
   candidate; `1e894a7…` is kept for rollback.
 
+
+## ADR-033 — Evaluator Console and Read-Only Console Endpoints (Step 5.9)
+
+**Date:** December 4, 2026\
+**Status:** Accepted (Step 5.9). Implemented locally; it ships through the
+gated CI release. Agents, prompts, RAG, business rules, datasets, labels and
+thresholds are unchanged.
+
+### Context
+
+The SoW architecture names an adjuster console: "Pick a claim, show the card,
+show 403s honestly", static and served by the runtime, with no business logic.
+The API had only `/token` and `POST /claims/{id}/recommendation`. Evaluators
+also need to verify a recommendation against the supporting documents.
+
+### Decision
+
+1. **Console:** `app/console/` (HTML, CSS and plain JavaScript, no framework or
+   build step), served by FastAPI at `/console/` (`/` redirects there).
+   - The token is held only in memory.
+   - All server text is rendered as text, never parsed as HTML.
+   - A strict CSP applies (`script-src 'self'`, `frame-ancestors 'none'`, no
+     inline code), plus `X-Frame-Options: DENY`.
+   - It shows the name and role, the authorized claim list, claim, policy and
+     document inventory, the PDF viewer, recommendation generation with
+     loading and error states, the full card, sign-out, and honest 401, 403,
+     409, 429 and 502 messages.
+2. **Read-only endpoints**, behind the same JWT, RBAC and audit:
+   - `GET /me`: the user's own name and role from the instructor data, never
+     from the token.
+   - `GET /claims`: exactly the claims `check_claim_access` allows.
+   - `GET /claims/{id}`: claim, policy and document inventory through MCP,
+     with OCR text removed.
+   - `GET /claims/{id}/documents/{doc}/pdf`.
+   - `GET /policy-clauses`: clause titles for the citations.
+3. **PDFs through MCP:** contract **2.1** (additive) adds the read-only tool
+   `get_document_pdf`.
+   - It serves only an inventory document of the claim, and only when its OCR
+     is Completed (a Pending or Failed document is never opened).
+   - It goes through the same independent JWT, RBAC and per-call audit, with
+     `resource_id` set to `claim/document`.
+   - The client checks the version, the identity and the `%PDF-` payload, and
+     fails closed.
+   - PDF viewing is limited to an allowlist (`CLAIMSENSE_DOCUMENT_VIEWERS`).
+     The default is the five instructor evaluator accounts; any other account
+     is refused.
+4. **Cost brake:** a per-user daily recommendation quota
+   (`CLAIMSENSE_DAILY_RECOMMENDATION_QUOTA`, default 25). It returns 429
+   after authorization and before any MCP, RAG or agent call, and is audited.
+   It lives **in memory**: a restart resets it, and several tasks would each
+   count separately. The deployment runs one task. It is a brake, not a hard
+   spending limit; OpenAI budget alerts are notifications, not caps.
+5. **Friends' access is deferred.** See `docs/guest_access_design.md`: no
+   course materials go to guests.
+
+### Consequences
+
+- Tests: `tests/test_console.py`, running over the real stdio MCP server, with
+  no model calls.
+- A recommendation from the console is the same audited workflow as before.
+- The MCP Lambda must be redeployed (contract 2.1) before the deployed API uses
+  it. The client refuses older servers.

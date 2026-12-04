@@ -248,3 +248,39 @@ async def _get_claim_data(claim_id: str):
             "policy": policy,
             "documents": documents,
         }
+
+
+# --- Step 5.9 (contract 2.1): original PDF for the console -------------------
+
+async def get_document_pdf(claim_id: str, document_id: str) -> dict:
+    """Retrieve one document's PDF via MCP (the server authorizes and audits).
+
+    Returns the server's envelope with `content` (bytes) instead of base64.
+    Raises MCPToolError when refused and MCPContractError when the server does
+    not speak contract 2.x or the payload is malformed (fail closed).
+    """
+    async def _call():
+        async with open_session() as session:
+            return await call_tool_checked(session, "get_document_pdf",
+                                           {"claim_id": claim_id, "document_id": document_id})
+    try:
+        data = await _call()
+    except BaseExceptionGroup as group:
+        mcp_error = _find_mcp_tool_error(group)
+        if mcp_error is not None:
+            raise mcp_error from None
+        raise
+    if isinstance(data, dict) and isinstance(data.get("error"), str):
+        return {"error": data["error"]}
+    version = data.get("contract_version") if isinstance(data, dict) else None
+    if not isinstance(version, str) or not version.startswith(SUPPORTED_CONTRACT_MAJOR):
+        raise MCPContractError(f"Unsupported MCP contract version {version!r}")
+    if data.get("claim_id") != claim_id or data.get("document_id") != document_id:
+        raise MCPContractError("PDF response does not match the requested document")
+    if data.get("available") is True:
+        import base64
+        content = base64.b64decode(data.get("content_base64") or "", validate=True)
+        if not content.startswith(b"%PDF-") or len(content) != data.get("size_bytes"):
+            raise MCPContractError("PDF response is malformed")
+        data = {**{k: v for k, v in data.items() if k != "content_base64"}, "content": content}
+    return data

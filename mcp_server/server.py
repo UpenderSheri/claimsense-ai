@@ -1,4 +1,6 @@
+import base64
 import json
+import re
 import sys
 import pymupdf
 
@@ -127,6 +129,31 @@ def _read_documents(claim_id: str) -> dict:
             "documents": documents, "count": len(documents)}
 
 
+# Step 5.9 (contract 2.1): the original PDF for human review in the console.
+# Same rules as get_documents: only an inventory document of the claim, and
+# only when its OCR is Completed (a Pending/Failed document is never opened).
+DOCUMENT_ID = re.compile(r"DOC-\d{5}")
+MAX_PDF_BYTES = 4 * 1024 * 1024        # well under the Lambda response limit once base64-encoded
+
+
+def _read_document_pdf(claim_id: str, document_id: str) -> dict:
+    claim, _ = _internal_records(claim_id)
+    record = next((d for d in (claim or {}).get("documents") or []
+                   if d.get("claim_id") == claim_id and d.get("document_id") == document_id), None)
+    if not DOCUMENT_ID.fullmatch(document_id or "") or record is None:
+        return {"error": "Document not found"}
+    envelope = {"contract_version": CONTRACT_VERSION, "claim_id": claim_id, "document_id": document_id,
+                "document_type": record.get("document_type"), "ocr_status": record.get("ocr_status")}
+    if record.get("ocr_status") != OCR_COMPLETED:
+        return {**envelope, "available": False, "reason": "ocr_not_completed"}
+    path = _pdf_paths(claim_id).get(document_id)
+    if path is None or not path.is_file() or path.stat().st_size > MAX_PDF_BYTES:
+        return {**envelope, "available": False, "reason": "file_unavailable"}
+    data = path.read_bytes()
+    return {**envelope, "available": True, "media_type": "application/pdf", "size_bytes": len(data),
+            "content_base64": base64.b64encode(data).decode("ascii")}
+
+
 # --- MCP tools: JWT verification + claim-level RBAC + audit (Step 9A) ----------
 # The caller's JWT arrives in the request metadata (stdio) or the
 # Authorization header (HTTP), never as a tool argument, so it is not part of
@@ -159,6 +186,20 @@ def get_documents(claim_id: str, ctx: Context) -> dict:
     token, request_id, problem = request_credentials(ctx)
     return run_tool("get_documents", claim_id, token, request_id,
                     lambda: _read_documents(claim_id), credential_error=problem)
+
+
+@mcp.tool()
+def get_document_pdf(claim_id: str, document_id: str, ctx: Context) -> dict:
+    """Retrieve the original PDF (base64) of one inventory document of a claim
+    the caller is authorized to read; only when its OCR is Completed.
+
+    Returns {contract_version, claim_id, document_id, document_type, ocr_status,
+    available, ...} or an error envelope when denied.
+    """
+    token, request_id, problem = request_credentials(ctx)
+    return run_tool("get_document_pdf", claim_id, token, request_id,
+                    lambda: _read_document_pdf(claim_id, document_id), credential_error=problem,
+                    resource_id=f"{claim_id}/{document_id}"[:120])
 
 
 if __name__ == "__main__":

@@ -29,6 +29,16 @@ def _decision_log_out_of_logs(tmp_path, monkeypatch):
     monkeypatch.setattr("services.audit_logger.AUDIT_FILE", tmp_path / "decision_log.jsonl")
 
 
+@pytest.fixture(autouse=True)
+def _fresh_recommendation_quota(monkeypatch):
+    """Step 5.9: the daily quota is per process; every test starts at zero with the default limit."""
+    from services import quota
+    quota.reset()
+    monkeypatch.delenv(quota.QUOTA_ENV, raising=False)
+    yield
+    quota.reset()
+
+
 @pytest.fixture
 def api_env(tmp_path, monkeypatch):
     jwt_secret = secrets.token_urlsafe(48)

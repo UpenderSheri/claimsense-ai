@@ -92,3 +92,33 @@ def check_claim_access(
         return decision(True, "allowed", reason, group)
 
     return decision(False, "denied_by_claim_rule", reason, group)
+
+
+# --- Step 5.9: read helpers for the console (no new authorization logic) -------
+
+ROLE_LABELS = {
+    "adjuster": "Adjuster",
+    "senior-adjuster": "Senior Adjuster",
+    "fraud-investigator": "Fraud Investigator (SIU)",
+    "total-loss-appraiser": "Total Loss Appraiser",
+}
+
+
+def user_profile(user_id: str) -> dict | None:
+    """The user's own display name, group and role label, or None if unknown."""
+    user = load_data().get("users", {}).get(user_id)
+    if not isinstance(user, dict):
+        return None
+    group = user.get("group")
+    return {"user_id": user_id, "name": user.get("name"), "group": group,
+            "role": ROLE_LABELS.get(group, group)}
+
+
+def accessible_claim_ids(user_id: str, permission: str = PERMISSION_REQUEST_RECOMMENDATION) -> list[str]:
+    """Claim ids this user may act on: exactly the claims check_claim_access allows."""
+    claim_ids = [c.get("claim_id") for c in load_data().get("claims", []) if c.get("claim_id")]
+    return [claim_id for claim_id in claim_ids if check_claim_access(user_id, claim_id, permission).allowed]
+
+
+def known_user_ids() -> list[str]:
+    return sorted(load_data().get("users", {}))

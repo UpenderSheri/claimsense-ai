@@ -68,10 +68,13 @@ def error_envelope(code: str, message: str, request_id: str) -> dict:
 
 
 def run_tool(tool: str, claim_id: str, access_token: str | None, request_id: str | None, fetch,
-             credential_error: str | None = None):
-    """Authenticate, authorize, fetch, and audit one MCP tool call."""
+             credential_error: str | None = None, resource_id: str | None = None):
+    """Authenticate, authorize, fetch, and audit one MCP tool call.
+
+    RBAC is always decided on claim_id; resource_id only names a narrower
+    audited resource (e.g. "CLM-.../DOC-..." for one document)."""
     request_id = request_id or uuid.uuid4().hex
-    audit = {"action": tool, "tool": tool, "resource_id": claim_id, "request_id": request_id}
+    audit = {"action": tool, "tool": tool, "resource_id": resource_id or claim_id, "request_id": request_id}
 
     # 0. Unusable credentials (malformed or conflicting): reject before decoding.
     if credential_error is not None:

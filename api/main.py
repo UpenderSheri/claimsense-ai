@@ -12,20 +12,25 @@ MCP stays internal: it is reached only through run_claim_workflow().
 """
 
 import asyncio
+import json
+import os
 import time
 import uuid
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from dotenv import load_dotenv
 
 load_dotenv()
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status  # noqa: E402
+from fastapi.responses import RedirectResponse, Response  # noqa: E402
 from fastapi.security import OAuth2PasswordRequestForm  # noqa: E402
+from fastapi.staticfiles import StaticFiles  # noqa: E402
 
 from claimsense_agents import agent_executor, disable_sdk_tracing  # noqa: E402
 from claimsense_agents.run_claim_workflow import run_claim_workflow  # noqa: E402
-from mcp_client.client import MCPToolError  # noqa: E402
+from mcp_client.client import MCPContractError, MCPToolError, get_claim_data, get_document_pdf  # noqa: E402
 from services.access_audit import log_access_event  # noqa: E402
 from services.auth import (  # noqa: E402
     ACCESS_TOKEN_EXPIRE_MINUTES,
@@ -37,13 +42,34 @@ from services.auth import (  # noqa: E402
     get_jwt_secret,
     oauth2_scheme,
 )
-from services.rbac import PERMISSION_REQUEST_RECOMMENDATION, check_claim_access  # noqa: E402
+from services import quota  # noqa: E402
+from services.rbac import (  # noqa: E402
+    PERMISSION_REQUEST_RECOMMENDATION,
+    accessible_claim_ids,
+    check_claim_access,
+    known_user_ids,
+    user_profile,
+)
 from services.request_context import request_context  # noqa: E402
 from services.request_log import elapsed_ms, log_http_request  # noqa: E402
 
 ACCESS_DENIED_DETAIL = "Access to this claim is denied."
 WORKFLOW_FAILED_DETAIL = "Claim workflow failed."
 MCP_DENIALS = {"UNAUTHENTICATED", "FORBIDDEN"}
+
+# Step 5.9: console and read-only endpoints.
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+CONSOLE_DIR = PROJECT_ROOT / "app" / "console"
+CORPUS_FILE = PROJECT_ROOT / "data" / "instructor" / "claimsense_data.json"
+DOCUMENT_VIEWERS_ENV = "CLAIMSENSE_DOCUMENT_VIEWERS"
+DOCUMENTS_DENIED_DETAIL = "Document viewing is not enabled for this account."
+DOCUMENT_NOT_FOUND_DETAIL = "Document not found."
+DOCUMENT_NOT_READY_DETAIL = "This document is not available yet (OCR not completed)."
+CLAIM_READ_FAILED_DETAIL = "Claim details are unavailable."
+QUOTA_DETAIL = "Daily recommendation limit reached ({limit} per day). Try again tomorrow."
+CONSOLE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
+               "frame-src blob:; object-src 'none'; connect-src 'self'; base-uri 'none'; "
+               "form-action 'self'; frame-ancestors 'none'")
 
 
 @asynccontextmanager
@@ -70,6 +96,15 @@ async def request_id_and_metrics(request: Request, call_next):
         response = await call_next(request)
         status_code = response.status_code
         response.headers["X-Request-ID"] = request.state.request_id
+        # Step 5.9: baseline security headers; the console gets a strict CSP.
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        path = request.url.path
+        if path.startswith("/console"):
+            response.headers["Content-Security-Policy"] = CONSOLE_CSP
+            response.headers["X-Frame-Options"] = "DENY"
+        elif path.startswith(("/claims", "/me", "/token", "/policy-clauses")):
+            response.headers.setdefault("Cache-Control", "no-store")
         return response
     finally:
         log_http_request(
@@ -169,6 +204,24 @@ def claim_recommendation(
     if not decision.allowed:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ACCESS_DENIED_DETAIL)
 
+    # Step 5.9: daily cost brake, after authorization and before any MCP,
+    # RAG or agent call (services/quota.py; in-memory, one task).
+    allowed, used, limit = quota.try_consume(user.user_id)
+    if not allowed:
+        log_access_event(
+            "authorization",
+            action="claims:recommend:quota",
+            user_id=user.user_id,
+            user_group=decision.group,
+            resource_id=claim_id,
+            result="denied",
+            reason_code="daily_quota_exceeded",
+            reason=f"{used} of {limit} used today",
+            request_id=request_id,
+        )
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                            detail=QUOTA_DETAIL.format(limit=limit))
+
     # Run the unchanged Milestone 3 workflow with the request context set in
     # this worker thread (propagates into asyncio.run -> MCP client, which
     # forwards the caller's own JWT to the MCP server).
@@ -234,3 +287,125 @@ def claim_recommendation(
         gate_fired=result.get("gate_fired"),
     )
     return result
+
+
+# --- Step 5.9: console support (read-only; same authentication, RBAC, audit) -----
+
+def document_viewers() -> set[str]:
+    """Accounts allowed to open original PDFs: CLAIMSENSE_DOCUMENT_VIEWERS
+    (comma-separated), or by default the instructor's evaluator accounts.
+    Any other account (e.g. a future guest) is refused."""
+    raw = os.environ.get(DOCUMENT_VIEWERS_ENV)
+    if raw is None:
+        return set(known_user_ids())
+    return {name.strip() for name in raw.split(",") if name.strip()}
+
+
+def _authorize_claim(user: AuthenticatedUser, claim_id: str, action: str, request_id: str):
+    decision = check_claim_access(user.user_id, claim_id, PERMISSION_REQUEST_RECOMMENDATION)
+    log_access_event(
+        "authorization", action=action, user_id=user.user_id, user_group=decision.group,
+        resource_id=claim_id, result="allowed" if decision.allowed else "denied",
+        reason_code=decision.reason_code, reason=decision.reason, request_id=request_id,
+    )
+    if not decision.allowed:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ACCESS_DENIED_DETAIL)
+    return decision
+
+
+def _call_mcp(user: AuthenticatedUser, request: Request, claim_id: str, action: str, coroutine_factory):
+    """Run one MCP read with the caller's own JWT; map refusals like the workflow."""
+    try:
+        with request_context(user.user_id, request.state.request_id, user.group,
+                             access_token=request.state.access_token):
+            return asyncio.run(coroutine_factory())
+    except MCPToolError as error:
+        log_access_event("workflow", action=action, user_id=user.user_id, user_group=user.group,
+                         resource_id=claim_id, result="denied" if error.code in MCP_DENIALS else "error",
+                         reason_code=f"mcp_{error.code.lower()}", reason="MCPToolError",
+                         request_id=request.state.request_id)
+        if error.code == "UNAUTHENTICATED":
+            raise credentials_exception()
+        if error.code == "FORBIDDEN":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ACCESS_DENIED_DETAIL)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=CLAIM_READ_FAILED_DETAIL)
+    except Exception as error:
+        log_access_event("workflow", action=action, user_id=user.user_id, user_group=user.group,
+                         resource_id=claim_id, result="error",
+                         reason_code="contract_error" if isinstance(error, MCPContractError) else "mcp_unavailable",
+                         reason=type(error).__name__, request_id=request.state.request_id)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=CLAIM_READ_FAILED_DETAIL)
+
+
+@app.get("/me")
+def me(user: AuthenticatedUser = Depends(authenticated_user)):
+    """The signed-in user's own profile (from the instructor data, never the token)."""
+    profile = user_profile(user.user_id) or {"user_id": user.user_id, "name": None,
+                                             "group": user.group, "role": user.group}
+    used, limit = quota.usage(user.user_id)
+    return {**profile, "can_view_documents": user.user_id in document_viewers(),
+            "recommendations_today": used, "daily_recommendation_limit": limit}
+
+
+@app.get("/claims")
+def list_claims(request: Request, user: AuthenticatedUser = Depends(authenticated_user)):
+    """Claim ids this user may work on (the same RBAC as every claim request)."""
+    claim_ids = accessible_claim_ids(user.user_id)
+    log_access_event("authorization", action="claims:list", user_id=user.user_id, user_group=user.group,
+                     result="allowed", reason_code="listed", reason=f"{len(claim_ids)} claims",
+                     request_id=request.state.request_id)
+    return {"claims": [{"claim_id": claim_id} for claim_id in claim_ids], "count": len(claim_ids)}
+
+
+@app.get("/claims/{claim_id}")
+def claim_details(claim_id: str, request: Request, user: AuthenticatedUser = Depends(authenticated_user)):
+    """Claim, policy and document inventory through MCP (no OCR text returned)."""
+    _authorize_claim(user, claim_id, "claims:read", request.state.request_id)
+    data = _call_mcp(user, request, claim_id, "claims:read", lambda: get_claim_data(claim_id))
+    documents = [{k: v for k, v in doc.items() if k != "content"} for doc in data["documents"]]
+    return {"claim": data["claim"], "policy": data["policy"], "documents": documents,
+            "contract_version": data["contract_version"],
+            "can_view_documents": user.user_id in document_viewers()}
+
+
+@app.get("/claims/{claim_id}/documents/{document_id}/pdf")
+def document_pdf(claim_id: str, document_id: str, request: Request,
+                 user: AuthenticatedUser = Depends(authenticated_user)):
+    """The original PDF of an authorized claim's document (evaluator accounts only)."""
+    request_id = request.state.request_id
+    if user.user_id not in document_viewers():
+        log_access_event("authorization", action="documents:view", user_id=user.user_id,
+                         user_group=user.group, resource_id=f"{claim_id}/{document_id}"[:120],
+                         result="denied", reason_code="document_viewing_not_enabled",
+                         request_id=request_id)
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=DOCUMENTS_DENIED_DETAIL)
+    _authorize_claim(user, claim_id, "documents:view", request_id)
+    data = _call_mcp(user, request, claim_id, "documents:view",
+                     lambda: get_document_pdf(claim_id, document_id))
+    if "error" in data:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=DOCUMENT_NOT_FOUND_DETAIL)
+    if data.get("available") is not True:
+        if data.get("reason") == "ocr_not_completed":
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=DOCUMENT_NOT_READY_DETAIL)
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=DOCUMENT_NOT_FOUND_DETAIL)
+    return Response(content=data["content"], media_type="application/pdf", headers={
+        "Content-Disposition": f'inline; filename="{document_id}.pdf"',
+        "Cache-Control": "no-store",
+    })
+
+
+@app.get("/policy-clauses")
+def policy_clauses(user: AuthenticatedUser = Depends(authenticated_user)):
+    """Clause ids and titles of the policy manual (to label citations on the card)."""
+    corpus = json.loads(CORPUS_FILE.read_text(encoding="utf-8")).get("corpus", [])
+    return {"clauses": {c["id"]: c.get("title") for c in corpus if c.get("id")}}
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse(url="/console/")
+
+
+if CONSOLE_DIR.is_dir():
+    app.mount("/console", StaticFiles(directory=CONSOLE_DIR, html=True), name="console")
+

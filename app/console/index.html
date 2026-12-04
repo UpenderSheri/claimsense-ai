@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ClaimSense AI · Claims Recommendation Console</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">CS</span>
+      <div>
+        <div class="brand-name">ClaimSense AI</div>
+        <div class="brand-sub">Claims Recommendation Console · AutoSure (synthetic data)</div>
+      </div>
+    </div>
+    <div class="session hidden" id="session">
+      <div class="who">
+        <span class="who-name" id="who-name"></span>
+        <span class="role-badge" id="who-role"></span>
+      </div>
+      <button class="btn btn-ghost" id="logout" type="button">Sign out</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Sign in -->
+    <section class="login-wrap" id="login-view">
+      <form class="card login" id="login-form" autocomplete="off">
+        <h1>Sign in</h1>
+        <p class="muted">Use your ClaimSense evaluator account (alice, bob, carol, david or eve).</p>
+        <label for="username">Username</label>
+        <input id="username" name="username" required autocapitalize="none" spellcheck="false">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" required>
+        <button class="btn btn-primary" id="login-button" type="submit">Sign in</button>
+        <div class="alert alert-error hidden" id="login-error" role="alert"></div>
+        <p class="fineprint">Every recommendation is a draft for a licensed adjuster. The system never
+          approves, denies or pays a claim on its own.</p>
+      </form>
+    </section>
+
+    <!-- Workspace -->
+    <section class="workspace hidden" id="app-view">
+      <aside class="sidebar card">
+        <div class="sidebar-head">
+          <h2>Your claims</h2>
+          <span class="count" id="claim-count"></span>
+        </div>
+        <input id="claim-filter" type="search" placeholder="Filter by claim number" aria-label="Filter claims">
+        <ul class="claim-list" id="claim-list"></ul>
+        <p class="muted small" id="quota-line"></p>
+      </aside>
+
+      <div class="content">
+        <div class="card empty" id="empty-state">
+          <h2>Select a claim</h2>
+          <p class="muted">Choose one of the claims you are authorized to review. Its details, policy and
+            supporting documents load from the MCP server, which checks your access again and records an
+            audit entry.</p>
+        </div>
+
+        <div class="alert alert-error hidden" id="claim-error" role="alert"></div>
+
+        <div class="hidden" id="claim-view">
+          <div class="card claim-head">
+            <div>
+              <div class="eyebrow">Claim</div>
+              <h2 id="claim-title"></h2>
+              <div class="muted" id="claim-subtitle"></div>
+            </div>
+            <div class="actions">
+              <button class="btn btn-primary" id="recommend" type="button">Generate recommendation</button>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <h3>Claim details</h3>
+              <dl class="kv" id="claim-details"></dl>
+            </div>
+            <div class="card">
+              <h3>Policy</h3>
+              <dl class="kv" id="policy-details"></dl>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Supporting documents</h3>
+            <p class="muted small" id="documents-note"></p>
+            <table class="table">
+              <thead><tr><th>Document</th><th>Type</th><th>Description</th><th>Pages</th><th>OCR</th><th></th></tr></thead>
+              <tbody id="documents"></tbody>
+            </table>
+          </div>
+
+          <div class="card loading hidden" id="rec-loading" role="status">
+            <span class="spinner" aria-hidden="true"></span>
+            <div>
+              <strong>Analysing the claim…</strong>
+              <div class="muted small">Business rules, policy retrieval and four agents. This usually takes 10–20 seconds
+                (<span id="rec-elapsed">0</span> s).</div>
+            </div>
+          </div>
+          <div class="alert alert-error hidden" id="rec-error" role="alert"></div>
+
+          <div class="hidden" id="rec-view">
+            <div class="card decision-card" id="decision-card">
+              <div class="decision-row">
+                <div>
+                  <div class="eyebrow">Recommendation (draft)</div>
+                  <div class="decision" id="decision"></div>
+                  <div class="muted" id="decision-meta"></div>
+                </div>
+                <div class="net">
+                  <div class="eyebrow">Net payable</div>
+                  <div class="net-value" id="net-payable"></div>
+                  <div class="muted small" id="net-note"></div>
+                </div>
+              </div>
+              <div class="confirmation" id="confirmation"></div>
+              <div class="senior hidden" id="senior"></div>
+            </div>
+
+            <div class="grid-2">
+              <div class="card">
+                <h3>Financial figures</h3>
+                <p class="muted small">Computed deterministically by the business rules, never by a model.</p>
+                <dl class="kv" id="figures"></dl>
+              </div>
+              <div class="card">
+                <h3>Fraud / SIU assessment</h3>
+                <dl class="kv" id="fraud"></dl>
+                <p class="text-block" id="fraud-reasoning"></p>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>Reasoning</h3>
+              <p class="label">Basis</p>
+              <p class="text-block" id="reason"></p>
+              <p class="label hidden" id="summary-label">Summary</p>
+              <p class="text-block" id="summary"></p>
+              <p class="label hidden" id="coverage-label">Coverage reasoning</p>
+              <p class="text-block" id="coverage-reasoning"></p>
+              <p class="muted small hidden" id="ai-note"></p>
+            </div>
+
+            <div class="grid-2">
+              <div class="card">
+                <h3>Policy citations</h3>
+                <ul class="citations" id="citations"></ul>
+              </div>
+              <div class="card">
+                <h3>Items for the adjuster</h3>
+                <ul class="concerns" id="concerns"></ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- PDF viewer -->
+  <div class="modal hidden" id="pdf-modal" role="dialog" aria-modal="true" aria-labelledby="pdf-title">
+    <div class="modal-box">
+      <div class="modal-head">
+        <strong id="pdf-title"></strong>
+        <div>
+          <button class="btn btn-ghost" id="pdf-open" type="button">Open in new tab</button>
+          <button class="btn btn-ghost" id="pdf-close" type="button">Close</button>
+        </div>
+      </div>
+      <iframe id="pdf-frame" title="Supporting document"></iframe>
+    </div>
+  </div>
+
+  <footer class="footer">Synthetic capstone data · Recommendations require confirmation by a licensed adjuster · No data is written to the claims system</footer>
+</body>
+</html>
