@@ -884,9 +884,16 @@ checks: 74 of 74 in the checkout and in the image.
     0 state changes. Senior confirmation 0 failures.
   - p95 11691.4 ms (p50 9884.0); 446 model calls, 0 failed, 0 fallbacks;
     privacy check passed; 0 tracing exports.
-- **Publish failed at OIDC.** The trust subject format was wrong (ADR-032
-  addendum); nothing was pushed. Only the publish job is re-run after the
-  trust correction, so there is no new evaluation or cost.
+- **Publish failed at OIDC in attempt 1.** The trust subject format was wrong
+  (ADR-032 addendum); nothing was pushed. After the owner's trust correction,
+  attempt 2 re-ran **only** `publish`: the evaluation was not re-run and there
+  was no new cost. It verified the image identity and pushed
+  `claimsense/agents:1e894a73b7eaead80498e085b20920a676cea039`, manifest
+  digest `sha256:c8f2d2dd26b14ac152d5abb0e7aeefb4a24686047e14120bff1ffd801e7516a0`.
+- **Evidence:** the GitHub artifact `eval-gate-1e894a7…` (kept to 2027-03-04),
+  and a local, git-ignored copy in `reports/ci-run-47249828921/`. The copy
+  holds the evaluation report, both attempts' job lists and the masked publish
+  logs.
 - **Cost:** $0.1767, plus one negligible embedding call per clause for the
   12-clause index build.
 

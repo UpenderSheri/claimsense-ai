@@ -2139,6 +2139,11 @@ gate are unchanged.
   restriction and the push-only ECR policy are unchanged. The immutable form
   is also stronger: a renamed or re-created repository with the same name
   cannot assume the role.
-- **Publishing.** Only the failed `publish` job is re-run, from the same run.
-  It reuses the gated image artifact and the passed gate, with no new
-  evaluation and no rebuild, and identity is verified again before the push.
+- **Publishing (resolved).** After the correction, only the failed `publish`
+  job was re-run (attempt 2, 02:55 UTC). `test` and `eval-gate` were carried
+  over from attempt 1, with no new evaluation and no rebuild. `publish` loaded
+  the gated image, verified its id and commit label, assumed the role through
+  OIDC, and pushed `claimsense/agents:1e894a73b7eaead80498e085b20920a676cea039`
+  (manifest digest
+  `sha256:c8f2d2dd26b14ac152d5abb0e7aeefb4a24686047e14120bff1ffd801e7516a0`).
+  The image id `sha256:9cc31081…` is the config digest of the same image.
