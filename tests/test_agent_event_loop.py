@@ -108,7 +108,22 @@ def test_1a_without_the_agent_thread_the_original_defect_reproduces(fake_openai,
     """Guard for the harness: the pre-fix call path (Runner.run_sync on the
     request thread) must fail here exactly as in live run 5.7A."""
     monkeypatch.setattr(openai_provider, "_http_client", None)     # a fresh SDK client; restored after
-    errors, loops_before = [], open_event_loops()
+    errors = []
+
+    # Every event loop the pre-fix path creates, held by a strong reference. Counting
+    # them through gc.get_objects() made the result depend on GC timing: abandoned open
+    # loops are cyclic garbage, so a cycle collection before the count hid them (CI run
+    # 47425153938: 2 instead of 6). Holding them measures the defect itself.
+    created = []
+    policy = asyncio.get_event_loop_policy()
+    real_new_event_loop = policy.new_event_loop
+
+    def recording_new_event_loop():
+        loop = real_new_event_loop()
+        created.append(loop)
+        return loop
+
+    monkeypatch.setattr(policy, "new_event_loop", recording_new_event_loop)
 
     def direct(fn, *args, timing=None):                             # the pre-fix call path
         try:
@@ -119,15 +134,21 @@ def test_1a_without_the_agent_thread_the_original_defect_reproduces(fake_openai,
 
     monkeypatch.setattr(wf, "run_on_agent_thread", direct)
     results = []
-    worker = threading.Thread(target=lambda: results.extend(run_direct(u, c) for u, c in FULL))
-    worker.start()
-    worker.join()
+    try:
+        worker = threading.Thread(target=lambda: results.extend(run_direct(u, c) for u, c in FULL))
+        worker.start()
+        worker.join()
 
-    failed = [r["claim_id"] for r in results if r["ai_analysis_status"] != "validated"]
-    assert len(failed) >= 2, results
-    assert any("bound to a different event loop" in e for e in errors), errors
-    # One event loop per claim that is never closed (left to the garbage collector).
-    assert open_event_loops() - loops_before >= len(FULL)
+        failed = [r["claim_id"] for r in results if r["ai_analysis_status"] != "validated"]
+        assert len(failed) >= 2, results
+        assert any("bound to a different event loop" in e for e in errors), errors
+        # One event loop per claim that is never closed (the original defect).
+        never_closed = [loop for loop in created if not loop.is_closed()]
+        assert len(never_closed) >= len(FULL), (len(created), len(never_closed))
+    finally:
+        for loop in created:                                        # do not leak them into later tests
+            if not loop.is_closed() and not loop.is_running():
+                loop.close()
 
 
 def test_1b_sequential_claims_in_one_request_thread_all_complete(fake_openai):
