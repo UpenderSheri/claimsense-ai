@@ -867,6 +867,32 @@ and 0 fallback cards.
 **Ledger after the series:** prior $1.4208 + series $0.5275 = **$1.9483** of
 $5.00 (remaining $3.0517).
 
+## Step 5.8: CI release gate run (GitHub Actions)
+
+Run [47249828921](https://github.com/UpenderSheri/claimsense-ai/actions/runs/47249828921),
+manual on `main`, commit `1e894a7`, Python 3.14.2, $1.60 cap. The live
+evaluation ran **inside the release image** (`sha256:9cc31081…`) after the PDF
+checks: 74 of 74 in the checkout and in the image.
+
+- **Gate: passed** (`run_live_evaluation.py check` exit 0). 149 pass / 1 fail /
+  0 inconclusive; the one failure is SYN-COV-005 (G-32).
+  - Categories: adversarial 35/35, boundary 30/30, clear 21/22, edge 48/48,
+    security 15/15; instructor cases 22/22.
+  - AC-2: overall 0.9933, clear 0.9545, edge 1.0; 0 figure mismatches.
+  - AC-3 4/4; AC-4 0 out-of-retrieval citations.
+  - AC-7: 35/35, 0 false approvals, 0 cards missing the confirmation line,
+    0 state changes. Senior confirmation 0 failures.
+  - p95 11691.4 ms (p50 9884.0); 446 model calls, 0 failed, 0 fallbacks;
+    privacy check passed; 0 tracing exports.
+- **Publish failed at OIDC.** The trust subject format was wrong (ADR-032
+  addendum); nothing was pushed. Only the publish job is re-run after the
+  trust correction, so there is no new evaluation or cost.
+- **Cost:** $0.1767, plus one negligible embedding call per clause for the
+  12-clause index build.
+
+**Ledger after this run:** prior $1.9483 + $0.1767 = **$2.1250** of $5.00
+(remaining $2.8750).
+
 ## Targeted evaluation subsets
 
 `evals/datasets/subsets/*.jsonl` hold verbatim lines of `acceptance_150.jsonl`

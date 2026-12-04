@@ -256,7 +256,7 @@ locally.
 |---|---|---|
 | ECR repository | `claimsense/agents` | `IMMUTABLE` tags, scan on push, AES-256 encryption |
 | IAM OIDC identity provider | `token.actions.githubusercontent.com` | audience `sts.amazonaws.com` (skip if the account already has it) |
-| IAM role | `claimsense-github-ecr-push` | trust: `aws/iam/github-oidc-ecr-push-trust-policy.json` (only `repo:UpenderSheri/claimsense-ai:environment:release`); inline policy `claimsense-ecr-push`: `aws/iam/claimsense-ecr-push-policy.json` (login token + push to `claimsense/agents` only; no pull, delete or other repositories); max session 1 hour |
+| IAM role | `claimsense-github-ecr-push` | trust: `aws/iam/github-oidc-ecr-push-trust-policy.json` (only `repo:UpenderSheri@332938610/claimsense-ai@1383464714:environment:release`); inline policy `claimsense-ecr-push`: `aws/iam/claimsense-ecr-push-policy.json` (login token + push to `claimsense/agents` only; no pull, delete or other repositories); max session 1 hour |
 
 ```bash
 aws ecr create-repository --repository-name claimsense/agents \

@@ -2121,3 +2121,24 @@ gate are unchanged.
 - The `test` checkout uses `fetch-depth: 0`, because the resume tests compare
   against earlier commits.
 
+
+### Addendum (first gated release run, Step 5.8)
+
+- Run 47249828921 on `1e894a7` (manual, `main`). The gate **passed**:
+  149/150, all mandatory thresholds, 0 false approvals, p95 11.7 s, cost
+  $0.1767. `publish` verified the gated image's identity
+  (`sha256:9cc31081…`), then **failed at OIDC**: `Not authorized to perform
+  sts:AssumeRoleWithWebIdentity`. Nothing was pushed.
+- **Cause.** The repository issues GitHub's *immutable* OIDC subject, which
+  carries the numeric owner and repository IDs:
+  `repo:UpenderSheri@332938610/claimsense-ai@1383464714:environment:release`.
+  The role trusted only the classic `repo:UpenderSheri/claimsense-ai:environment:release`.
+- **Correction (owner-approved, 2026-12-04).** Only the trusted subject
+  changed, to the immutable form. It is an exact match (`StringEquals`), with
+  no wildcard. The provider, the audience (`sts.amazonaws.com`), the `release`
+  restriction and the push-only ECR policy are unchanged. The immutable form
+  is also stronger: a renamed or re-created repository with the same name
+  cannot assume the role.
+- **Publishing.** Only the failed `publish` job is re-run, from the same run.
+  It reuses the gated image artifact and the passed gate, with no new
+  evaluation and no rebuild, and identity is verified again before the push.

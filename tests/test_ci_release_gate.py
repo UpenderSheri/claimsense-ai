@@ -140,7 +140,7 @@ def test_aws_proposal_is_least_privilege_and_holds_no_account_id():
     assert statement["Action"] == "sts:AssumeRoleWithWebIdentity"
     assert statement["Condition"]["StringEquals"] == {
         "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-        "token.actions.githubusercontent.com:sub": "repo:UpenderSheri/claimsense-ai:environment:release"}
+        "token.actions.githubusercontent.com:sub": "repo:UpenderSheri@332938610/claimsense-ai@1383464714:environment:release"}
     push = json.loads((ROOT / "aws/iam/claimsense-ecr-push-policy.json").read_text())
     token, repo = push["Statement"]
     assert token["Action"] == "ecr:GetAuthorizationToken"
