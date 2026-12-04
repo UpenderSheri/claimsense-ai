@@ -2147,3 +2147,10 @@ gate are unchanged.
   (manifest digest
   `sha256:c8f2d2dd26b14ac152d5abb0e7aeefb4a24686047e14120bff1ffd801e7516a0`).
   The image id `sha256:9cc31081…` is the config digest of the same image.
+- **ECR verification (owner, CloudShell).** The digest matches; size
+  274,843,141 bytes; `IMMUTABLE` tags; scan on push on. The basic scan is
+  `COMPLETE` with **121 findings: 10 critical, 55 high, 41 medium, 14 low, 1
+  undefined.** The SoW requires scan on push, not a zero-findings gate. The
+  findings are assessed before deployment (Step 5.9), and are not fixed by
+  rebuilding the gated image.
+

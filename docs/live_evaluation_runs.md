@@ -890,6 +890,10 @@ checks: 74 of 74 in the checkout and in the image.
   was no new cost. It verified the image identity and pushed
   `claimsense/agents:1e894a73b7eaead80498e085b20920a676cea039`, manifest
   digest `sha256:c8f2d2dd26b14ac152d5abb0e7aeefb4a24686047e14120bff1ffd801e7516a0`.
+- **ECR verification (owner, CloudShell, 2026-12-04):** the digest matches;
+  size 274,843,141 bytes; repository `IMMUTABLE`, scan on push `True`. The
+  basic scan is `COMPLETE` with 121 findings: 10 critical, 55 high, 41 medium,
+  14 low, 1 undefined. The assessment is in ADR-032.
 - **Evidence:** the GitHub artifact `eval-gate-1e894a7…` (kept to 2027-03-04),
   and a local, git-ignored copy in `reports/ci-run-47249828921/`. The copy
   holds the evaluation report, both attempts' job lists and the masked publish
