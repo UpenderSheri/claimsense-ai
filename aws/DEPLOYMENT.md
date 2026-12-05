@@ -389,6 +389,69 @@ locally:
 - **Hardening notes (not applied):** no HSTS header (an application change);
   no HTTP→HTTPS redirect listener (port 80 is closed instead).
 
+## Monitoring (Step 10, SoW D7, configured 2026-12-05)
+
+All resources are in us-east-1; definitions are in `aws/cloudwatch/`
+(`dashboard.json`, `alarms.json`). Container Insights stays **disabled**. The
+Express-managed `claimadvisor/claimadvisor/RollbackAlarm` is untouched.
+
+| Component | Configuration |
+|---|---|
+| SNS topic | `claimadvisor-alerts`; 1 confirmed email subscription (address not recorded); no SSE (CloudWatch can't publish to topics encrypted with the AWS-managed key; messages carry alarm metadata only) |
+| Metric filters on `/claimsense/app` | `LoginDenied`, `AuthorizationDenied` (includes quota), `QuotaExceeded`, `WorkflowError`. Namespace `ClaimAdvisor`, value 1, default 0, no dimensions. Patterns checked with `test-metric-filter` against real and synthetic records |
+| Dashboard `claimadvisor` | 9 widgets: requests and 5XX; error rate (A1 formula); response time p50/p95; healthy and unhealthy targets in both Express target groups plus the A2 total; ECS CPU and memory; MCP Lambda invocations, errors, throttles, duration and concurrency; the four `ClaimAdvisor` metrics |
+| A1 `claimadvisor-A1-error-rate` | (target 5XX + ELB 5XX) / (RequestCount + ELB 503) × 100 > 5%, only with ≥ 10 requests per 5 min; 2 of 3 × 5 min; missing data OK |
+| A2 `claimadvisor-A2-no-healthy-target` | HealthyHostCount summed over both Express target groups < 1; 2 of 3 × 1 min; missing data = breaching |
+| A3 `claimadvisor-A3-mcp-lambda-errors` | Lambda errors + throttles ≥ 3 per 5 min; 1 of 2 periods (late datapoints still alarm); missing data OK |
+| A4 `claimadvisor-A4-workflow-errors` | `ClaimAdvisor/WorkflowError` ≥ 3 in 5 min; 1 of 1; missing data OK |
+
+**Limitations:**
+
+- **A1:**
+  1. RequestCount excludes requests with no selected target, so ELB 503 is
+     added to the denominator.
+  2. ELB 502/504 are already in RequestCount. Rare ELB 500/501 errors can
+     slightly overstate the rate (it errs toward alarming).
+  3. TLS and connection-level failures aren't counted.
+  4. It's silent below 10 requests per 5 minutes; outages without traffic are
+     A2's job.
+  5. Detection takes about 10–15 minutes.
+- **A2:**
+  1. It sums both Express target groups, so it survives traffic shifts during
+     deployments and rollbacks.
+  2. **It ignores forwarding weights:** a healthy target in the weight-0 group
+     would keep A2 OK (A1 would still catch the resulting 5XX/503 errors).
+  3. If Express replaces a target group (a new ARN), A2 watches stale
+     dimensions and alarms (missing = breaching), so it fails loud; update the
+     dimensions.
+  4. A broad metrics outage can also trigger it.
+  5. It reflects `/health` only; functional failures are A3's and A4's job.
+
+**Verification (Step 10f, owner, CloudShell):**
+
+- All four alarms evaluated to OK.
+- In the last 30 minutes: RequestCount 50, HealthyHostCount 1 (30
+  datapoints), ECS memory peak 19.04%; all four `ClaimAdvisor` metrics
+  publishing (6 datapoints each, sum 0).
+- SNS: 1 confirmed subscription, 0 pending; all alarms send ALARM and OK to
+  the topic.
+- Direct SNS test email received.
+- Alarm path: A4 was forced to ALARM at 01:50:43 UTC and returned to OK by
+  itself at 01:51:58 UTC; the OK email was received. The ALARM email is
+  pending the owner's confirmation; the state change and its history are
+  verified.
+- Both domains: health 200, TLS verified. Lambda reserved concurrency 5.
+
+**Monitoring cost (us-east-1):**
+
+| Item | Count | Allowance | Cost |
+|---|---|---|---|
+| Alarm metrics (regional) | 17: A1–A4 = 9, RollbackAlarm = 6, other existing = 2 | 10 free | 7 × $0.10 ≈ **$0.70/month** |
+| Custom metrics | 4 | 10 free | $0 |
+| Dashboard | 1 | 3 free | $0 |
+| SNS email | a few | 1,000 free | $0 |
+| **Total** | | | **≈ $0.70/month** (stops when the alarms are deleted) |
+
 **Custom domain** (procedure reference): ACM certificate for
 `claimadvisor.ai`, validated by a DNS-only CNAME in Cloudflare; the
 certificate is added to the Express load balancer's HTTPS listener;

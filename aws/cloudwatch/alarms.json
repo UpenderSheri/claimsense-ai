@@ -1,0 +1,34 @@
+{
+  "description": "AI Claim Advisor CloudWatch alarms (Step 10e, us-east-1). Created with put-metric-alarm; all send ALARM and OK to SNS topic claimadvisor-alerts. Dimensions as deployed on 2026-12-05.",
+  "dimensions": {
+    "LoadBalancer": "app/ecs-express-gateway-alb-fb012244/5c3870353449a9b0",
+    "TargetGroup_1_weight_0": "targetgroup/ecs-gateway-tg-7590997c05c317513/37c1486425622592",
+    "TargetGroup_2_weight_100": "targetgroup/ecs-gateway-tg-c68a72ebe5f0904bc/71d0a00d52962128",
+    "FunctionName": "claimsense-mcp",
+    "CustomNamespace": "ClaimAdvisor"
+  },
+  "alarms": [
+    {"name": "claimadvisor-A1-error-rate",
+     "expression": "IF((FILL(req,0)+FILL(e503,0)) >= 10, 100*(FILL(t5,0)+FILL(e5,0))/(FILL(req,0)+FILL(e503,0)), 0)",
+     "inputs": {"req": "RequestCount Sum 300s", "t5": "HTTPCode_Target_5XX_Count Sum 300s", "e5": "HTTPCode_ELB_5XX_Count Sum 300s", "e503": "HTTPCode_ELB_503_Count Sum 300s"},
+     "condition": "> 5", "datapoints_to_alarm": 2, "evaluation_periods": 3, "missing_data": "notBreaching", "alarm_metrics": 4},
+    {"name": "claimadvisor-A2-no-healthy-target",
+     "expression": "FILL(h1,0)+FILL(h2,0)",
+     "inputs": {"h1": "HealthyHostCount Maximum 60s (TargetGroup_1)", "h2": "HealthyHostCount Maximum 60s (TargetGroup_2)"},
+     "condition": "< 1", "datapoints_to_alarm": 2, "evaluation_periods": 3, "missing_data": "breaching", "alarm_metrics": 2},
+    {"name": "claimadvisor-A3-mcp-lambda-errors",
+     "expression": "FILL(err,0)+FILL(thr,0)",
+     "inputs": {"err": "AWS/Lambda Errors Sum 300s", "thr": "AWS/Lambda Throttles Sum 300s"},
+     "condition": ">= 3", "datapoints_to_alarm": 1, "evaluation_periods": 2, "missing_data": "notBreaching", "alarm_metrics": 2},
+    {"name": "claimadvisor-A4-workflow-errors",
+     "metric": "ClaimAdvisor/WorkflowError Sum 300s",
+     "condition": ">= 3", "datapoints_to_alarm": 1, "evaluation_periods": 1, "missing_data": "notBreaching", "alarm_metrics": 1}
+  ],
+  "metric_filters_on_/claimsense/app": {
+    "claimadvisor-LoginDenied": "{ $.event = \"login\" && $.result = \"denied\" }",
+    "claimadvisor-AuthorizationDenied": "{ $.event = \"authorization\" && $.result = \"denied\" }",
+    "claimadvisor-QuotaExceeded": "{ $.event = \"authorization\" && $.reason_code = \"daily_quota_exceeded\" }",
+    "claimadvisor-WorkflowError": "{ $.event = \"workflow\" && $.result = \"error\" }",
+    "transformation": "namespace ClaimAdvisor, metricValue 1, defaultValue 0, unit Count"
+  }
+}

@@ -1,0 +1,464 @@
+{
+ "widgets": [
+  {
+   "type": "text",
+   "x": 0,
+   "y": 0,
+   "width": 24,
+   "height": 2,
+   "properties": {
+    "markdown": "## AI Claim Advisor (claimadvisor.ai)\nECS Express service `claimadvisor` (gated image `93cf175`, sha256:a097adf9) \u00b7 MCP on Lambda `claimsense-mcp` \u00b7 alerts: SNS `claimadvisor-alerts`. Error rate uses requests = RequestCount + ELB 503 (requests with no target selected)."
+   }
+  },
+  {
+   "type": "metric",
+   "x": 0,
+   "y": 2,
+   "width": 8,
+   "height": 6,
+   "properties": {
+    "title": "Requests and 5XX (per 5 min)",
+    "region": "us-east-1",
+    "metrics": [
+     [
+      "AWS/ApplicationELB",
+      "RequestCount",
+      "LoadBalancer",
+      "app/ecs-express-gateway-alb-fb012244/5c3870353449a9b0",
+      {
+       "label": "Requests"
+      }
+     ],
+     [
+      "AWS/ApplicationELB",
+      "HTTPCode_Target_5XX_Count",
+      "LoadBalancer",
+      "app/ecs-express-gateway-alb-fb012244/5c3870353449a9b0",
+      {
+       "label": "Target 5XX"
+      }
+     ],
+     [
+      "AWS/ApplicationELB",
+      "HTTPCode_ELB_5XX_Count",
+      "LoadBalancer",
+      "app/ecs-express-gateway-alb-fb012244/5c3870353449a9b0",
+      {
+       "label": "Load balancer 5XX"
+      }
+     ],
+     [
+      "AWS/ApplicationELB",
+      "HTTPCode_ELB_503_Count",
+      "LoadBalancer",
+      "app/ecs-express-gateway-alb-fb012244/5c3870353449a9b0",
+      {
+       "label": "Load balancer 503 (no target)"
+      }
+     ]
+    ],
+    "stat": "Sum",
+    "period": 300,
+    "view": "timeSeries",
+    "stacked": false
+   }
+  },
+  {
+   "type": "metric",
+   "x": 8,
+   "y": 2,
+   "width": 8,
+   "height": 6,
+   "properties": {
+    "title": "Error rate % (alarm A1 formula)",
+    "region": "us-east-1",
+    "metrics": [
+     [
+      "AWS/ApplicationELB",
+      "RequestCount",
+      "LoadBalancer",
+      "app/ecs-express-gateway-alb-fb012244/5c3870353449a9b0",
+      {
+       "id": "req",
+       "visible": false
+      }
+     ],
+     [
+      "AWS/ApplicationELB",
+      "HTTPCode_Target_5XX_Count",
+      "LoadBalancer",
+      "app/ecs-express-gateway-alb-fb012244/5c3870353449a9b0",
+      {
+       "id": "t5",
+       "visible": false
+      }
+     ],
+     [
+      "AWS/ApplicationELB",
+      "HTTPCode_ELB_5XX_Count",
+      "LoadBalancer",
+      "app/ecs-express-gateway-alb-fb012244/5c3870353449a9b0",
+      {
+       "id": "e5",
+       "visible": false
+      }
+     ],
+     [
+      "AWS/ApplicationELB",
+      "HTTPCode_ELB_503_Count",
+      "LoadBalancer",
+      "app/ecs-express-gateway-alb-fb012244/5c3870353449a9b0",
+      {
+       "id": "e503",
+       "visible": false
+      }
+     ],
+     [
+      {
+       "expression": "IF((FILL(req,0)+FILL(e503,0)) >= 10, 100*(FILL(t5,0)+FILL(e5,0))/(FILL(req,0)+FILL(e503,0)), 0)",
+       "label": "Error rate %",
+       "id": "rate"
+      }
+     ]
+    ],
+    "stat": "Sum",
+    "period": 300,
+    "view": "timeSeries",
+    "stacked": false,
+    "yAxis": {
+     "left": {
+      "min": 0,
+      "label": "%",
+      "showUnits": false
+     }
+    },
+    "annotations": {
+     "horizontal": [
+      {
+       "label": "A1 threshold 5%",
+       "value": 5
+      }
+     ]
+    }
+   }
+  },
+  {
+   "type": "metric",
+   "x": 16,
+   "y": 2,
+   "width": 8,
+   "height": 6,
+   "properties": {
+    "title": "Response time (target)",
+    "region": "us-east-1",
+    "metrics": [
+     [
+      "AWS/ApplicationELB",
+      "TargetResponseTime",
+      "LoadBalancer",
+      "app/ecs-express-gateway-alb-fb012244/5c3870353449a9b0",
+      {
+       "stat": "p50",
+       "label": "p50"
+      }
+     ],
+     [
+      "AWS/ApplicationELB",
+      "TargetResponseTime",
+      "LoadBalancer",
+      "app/ecs-express-gateway-alb-fb012244/5c3870353449a9b0",
+      {
+       "stat": "p95",
+       "label": "p95"
+      }
+     ]
+    ],
+    "stat": "p95",
+    "period": 60,
+    "view": "timeSeries",
+    "stacked": false,
+    "yAxis": {
+     "left": {
+      "min": 0,
+      "label": "seconds",
+      "showUnits": false
+     }
+    }
+   }
+  },
+  {
+   "type": "metric",
+   "x": 0,
+   "y": 8,
+   "width": 8,
+   "height": 6,
+   "properties": {
+    "title": "Targets: healthy / unhealthy (both Express target groups)",
+    "region": "us-east-1",
+    "metrics": [
+     [
+      "AWS/ApplicationELB",
+      "HealthyHostCount",
+      "TargetGroup",
+      "targetgroup/ecs-gateway-tg-7590997c05c317513/37c1486425622592",
+      "LoadBalancer",
+      "app/ecs-express-gateway-alb-fb012244/5c3870353449a9b0",
+      {
+       "id": "h1",
+       "label": "Healthy tg-75909\u2026"
+      }
+     ],
+     [
+      "AWS/ApplicationELB",
+      "HealthyHostCount",
+      "TargetGroup",
+      "targetgroup/ecs-gateway-tg-c68a72ebe5f0904bc/71d0a00d52962128",
+      "LoadBalancer",
+      "app/ecs-express-gateway-alb-fb012244/5c3870353449a9b0",
+      {
+       "id": "h2",
+       "label": "Healthy tg-c68a7\u2026"
+      }
+     ],
+     [
+      "AWS/ApplicationELB",
+      "UnHealthyHostCount",
+      "TargetGroup",
+      "targetgroup/ecs-gateway-tg-7590997c05c317513/37c1486425622592",
+      "LoadBalancer",
+      "app/ecs-express-gateway-alb-fb012244/5c3870353449a9b0",
+      {
+       "label": "Unhealthy tg-75909\u2026"
+      }
+     ],
+     [
+      "AWS/ApplicationELB",
+      "UnHealthyHostCount",
+      "TargetGroup",
+      "targetgroup/ecs-gateway-tg-c68a72ebe5f0904bc/71d0a00d52962128",
+      "LoadBalancer",
+      "app/ecs-express-gateway-alb-fb012244/5c3870353449a9b0",
+      {
+       "label": "Unhealthy tg-c68a7\u2026"
+      }
+     ],
+     [
+      {
+       "expression": "FILL(h1,0)+FILL(h2,0)",
+       "label": "Healthy total (alarm A2)",
+       "id": "htotal"
+      }
+     ]
+    ],
+    "stat": "Maximum",
+    "period": 60,
+    "view": "timeSeries",
+    "stacked": false,
+    "yAxis": {
+     "left": {
+      "min": 0
+     }
+    },
+    "annotations": {
+     "horizontal": [
+      {
+       "label": "A2: below 1",
+       "value": 1
+      }
+     ]
+    }
+   }
+  },
+  {
+   "type": "metric",
+   "x": 8,
+   "y": 8,
+   "width": 8,
+   "height": 6,
+   "properties": {
+    "title": "ECS service CPU and memory %",
+    "region": "us-east-1",
+    "metrics": [
+     [
+      "AWS/ECS",
+      "CPUUtilization",
+      "ClusterName",
+      "claimadvisor",
+      "ServiceName",
+      "claimadvisor",
+      {
+       "label": "CPU %"
+      }
+     ],
+     [
+      "AWS/ECS",
+      "MemoryUtilization",
+      "ClusterName",
+      "claimadvisor",
+      "ServiceName",
+      "claimadvisor",
+      {
+       "label": "Memory %"
+      }
+     ]
+    ],
+    "stat": "Average",
+    "period": 60,
+    "view": "timeSeries",
+    "stacked": false,
+    "yAxis": {
+     "left": {
+      "min": 0,
+      "max": 100
+     }
+    }
+   }
+  },
+  {
+   "type": "metric",
+   "x": 16,
+   "y": 8,
+   "width": 8,
+   "height": 6,
+   "properties": {
+    "title": "MCP Lambda: invocations, errors, throttles",
+    "region": "us-east-1",
+    "metrics": [
+     [
+      "AWS/Lambda",
+      "Invocations",
+      "FunctionName",
+      "claimsense-mcp",
+      {
+       "label": "Invocations"
+      }
+     ],
+     [
+      "AWS/Lambda",
+      "Errors",
+      "FunctionName",
+      "claimsense-mcp",
+      {
+       "label": "Errors"
+      }
+     ],
+     [
+      "AWS/Lambda",
+      "Throttles",
+      "FunctionName",
+      "claimsense-mcp",
+      {
+       "label": "Throttles"
+      }
+     ]
+    ],
+    "stat": "Sum",
+    "period": 300,
+    "view": "timeSeries",
+    "stacked": false
+   }
+  },
+  {
+   "type": "metric",
+   "x": 0,
+   "y": 14,
+   "width": 12,
+   "height": 6,
+   "properties": {
+    "title": "MCP Lambda: duration and concurrency",
+    "region": "us-east-1",
+    "metrics": [
+     [
+      "AWS/Lambda",
+      "Duration",
+      "FunctionName",
+      "claimsense-mcp",
+      {
+       "stat": "p95",
+       "label": "Duration p95 (ms)"
+      }
+     ],
+     [
+      "AWS/Lambda",
+      "Duration",
+      "FunctionName",
+      "claimsense-mcp",
+      {
+       "stat": "Average",
+       "label": "Duration avg (ms)"
+      }
+     ],
+     [
+      "AWS/Lambda",
+      "ConcurrentExecutions",
+      "FunctionName",
+      "claimsense-mcp",
+      {
+       "stat": "Maximum",
+       "label": "Concurrent executions (max)",
+       "yAxis": "right"
+      }
+     ]
+    ],
+    "stat": "Average",
+    "period": 60,
+    "view": "timeSeries",
+    "stacked": false,
+    "annotations": {
+     "horizontal": [
+      {
+       "label": "Reserved concurrency cap 5",
+       "value": 5,
+       "yAxis": "right"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "type": "metric",
+   "x": 12,
+   "y": 14,
+   "width": 12,
+   "height": 6,
+   "properties": {
+    "title": "Application security and workflow events (audit log, per 5 min)",
+    "region": "us-east-1",
+    "metrics": [
+     [
+      "ClaimAdvisor",
+      "LoginDenied",
+      {
+       "label": "Login denied"
+      }
+     ],
+     [
+      "ClaimAdvisor",
+      "AuthorizationDenied",
+      {
+       "label": "Authorization denied (incl. quota)"
+      }
+     ],
+     [
+      "ClaimAdvisor",
+      "QuotaExceeded",
+      {
+       "label": "Daily quota exceeded"
+      }
+     ],
+     [
+      "ClaimAdvisor",
+      "WorkflowError",
+      {
+       "label": "Workflow errors (alarm A4)"
+      }
+     ]
+    ],
+    "stat": "Sum",
+    "period": 300,
+    "view": "timeSeries",
+    "stacked": false
+   }
+  }
+ ]
+}
