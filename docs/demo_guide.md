@@ -49,8 +49,14 @@ token is kept only in memory.
    - the **items for the adjuster**: concerns and pending documents;
    - the **mandatory human confirmation** line, plus senior-adjuster
      confirmation for every denial and for net payable above $25,000.
-5. Each account has a daily recommendation limit (25 by default), shown under
-   the claim list.
+5. Each account has a daily recommendation limit (100 by default). It is
+   enforced on the server but not shown to regular users.
+
+**Administration (bob).** bob is also the administrator: **Administration** in
+the header shows the current limit and each account's usage today, and lets
+him change the limit (a whole number from 0 to 100; 0 disables new
+recommendations). Every change is recorded
+in the audit log. Being an administrator gives no extra access to claims.
 
 ## 3. Sample claims (instructor-labelled cases)
 

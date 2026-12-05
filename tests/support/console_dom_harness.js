@@ -81,14 +81,31 @@ const RECOMMENDATION = { claim_id: "CLM-2024-1800", decision: "approve", special
   fraud_siu: { recommendation: "NO_SIU_INDICATORS", siu_referral_recommended: false, fraud_indicators: [], reasoning: "None.", uncertainty: false } };
 
 const calls = [];
-let releaseRecommendation;
+let releaseRecommendation, releaseSlowClaim;
+let currentUser = null, adminLimit = 100;
+const adminPuts = [];
 const json = (body, status = 200) => Promise.resolve({ ok: status < 400, status, json: async () => body, blob: async () => body });
+const adminView = () => ({ daily_limit: adminLimit, setting_status: "ok", source: "administrator", deployment_limit: 100,
+  storage: "ssm", max_limit: 100, scope: "per user, per UTC day",
+  usage: ["alice", "bob", "carol", "david", "eve"].map((u) => ({ user_id: u, name: u, role: "Adjuster", used_today: 0 })) });
 function fetch(path, options = {}) {
   calls.push(`${options.method || "GET"} ${path}`);
-  if (path === "/token") return json({ access_token: "token", token_type: "bearer" });
-  if (path === "/me") return json({ user_id: "alice", name: "Alice Tran", role: "Adjuster", can_view_documents: true,
-    recommendations_today: 0, daily_recommendation_limit: 25 });
-  if (path === "/claims") return json({ claims: [{ claim_id: "CLM-2024-1800" }], count: 1 });
+  if (path === "/token") { currentUser = options.body.get("username"); return json({ access_token: "token", token_type: "bearer" }); }
+  if (path === "/me") return json(currentUser === "bob"
+    ? { user_id: "bob", name: "Bob Reyes", role: "Senior Adjuster", can_view_documents: true, is_admin: true,
+        recommendations_today: 2, daily_recommendation_limit: adminLimit }
+    : { user_id: "alice", name: "Alice Tran", role: "Adjuster", can_view_documents: true, is_admin: false });
+  if (path === "/admin/quota" && options.method === "PUT") {
+    if (currentUser !== "bob") return json({ detail: "Administrator access required." }, 403);
+    adminPuts.push(options.body); adminLimit = JSON.parse(options.body).daily_limit; return json(adminView());
+  }
+  if (path === "/admin/quota") return currentUser === "bob" ? json(adminView()) : json({ detail: "Administrator access required." }, 403);
+  if (path === "/claims/CLM-2024-2165")   // slow: answered only when the test releases it
+    return new Promise((resolve) => { releaseSlowClaim = () => resolve(json({ claim: { ...CLAIM, claim_id: "CLM-2024-2165" }, policy: POLICY, documents: [], can_view_documents: true })); }).then((r) => r);
+  if (path === "/claims/CLM-2024-2384") return json({ detail: "Claim details are unavailable." }, 502);
+  if (path === "/claims/CLM-2024-2749")   // never answers: only the console's timeout ends it
+    return new Promise((_, reject) => options.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+  if (path === "/claims") return json({ claims: ["CLM-2024-1800", "CLM-2024-2165", "CLM-2024-2384", "CLM-2024-2749"].map((claim_id) => ({ claim_id })), count: 4 });
   if (path === "/policy-clauses") return json({ clauses: { "CLS-COLL-001": "Collision coverage" } });
   if (path === "/claims/CLM-2024-1800") return json({ claim: CLAIM, policy: POLICY, documents: DOCS, can_view_documents: true });
   if (path === "/claims/CLM-2024-1800/recommendation") return new Promise((resolve) => { releaseRecommendation = () => resolve(json(RECOMMENDATION)); }).then((r) => r);
@@ -97,7 +114,13 @@ function fetch(path, options = {}) {
   return json({ detail: "not found" }, 404);
 }
 
-const sandbox = { document, fetch, console, setInterval, clearInterval, Date, Math, Number, String, Promise, URLSearchParams,
+// Timers of 1 s or more (the claim-loading timeout) are held until the test fires them.
+const longTimers = new Map(); let timerId = 1000000;
+const fakeSetTimeout = (fn, ms) => { if (ms >= 1000) { longTimers.set(++timerId, fn); return timerId; } return setTimeout(fn, ms); };
+const fakeClearTimeout = (id) => { if (!longTimers.delete(id)) clearTimeout(id); };
+const fireLongTimers = () => { const fns = [...longTimers.values()]; longTimers.clear(); fns.forEach((fn) => fn()); };
+const sandbox = { document, fetch, console, setInterval, clearInterval, setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout,
+  AbortController, JSON, Date, Math, Number, String, Promise, URLSearchParams,
   Blob: class { constructor(parts, opts) { this.parts = parts; this.type = opts && opts.type; } },
   URL: { createObjectURL: () => "blob:pdf-1", revokeObjectURL: () => {} }, window: { open: () => {} } };
 sandbox.globalThis = sandbox;
@@ -161,6 +184,56 @@ process.on("unhandledRejection", (e) => out.errors.push(String(e && e.stack || e
     const tryOpen = document.getElementById("claim-list").find((n) => n.tagName === "button" && n.textContent.startsWith("Open CLM-2024-2019"));
     await tryOpen.click(); for (let i = 0; i < 5; i++) await tick();
     out.checks.forbidden_message = document.getElementById("claim-error").textContent;
+
+    // Step 11.5: a regular user sees neither the usage counter nor the administration button.
+    out.checks.alice_quota_hidden = hidden("quota-line") && document.getElementById("quota-line").textContent === "";
+    out.checks.alice_admin_hidden = hidden("admin-open");
+
+    // Step 11.5: claim loading indicator, stale responses, failure and timeout.
+    document.getElementById("claim-filter").value = "";
+    await document.getElementById("claim-filter").dispatch("input");
+    const claimButton = (id) => document.getElementById("claim-list").find((n) => n.tagName === "button" && n.textContent === id);
+    const settle = async () => { for (let i = 0; i < 5; i++) await tick(); };
+    const slow = claimButton("CLM-2024-2165").click();
+    await tick();
+    out.checks.loading_shown_immediately = !hidden("claim-loading") && hidden("claim-view");
+    await claimButton("CLM-2024-1800").click(); await settle();
+    out.checks.newer_claim_shown = document.getElementById("claim-title").textContent === "CLM-2024-1800"
+      && !hidden("claim-view") && hidden("claim-loading");
+    releaseSlowClaim(); await slow; await settle();
+    out.checks.stale_response_ignored = document.getElementById("claim-title").textContent === "CLM-2024-1800"
+      && !hidden("claim-view") && hidden("claim-loading");
+    await claimButton("CLM-2024-2384").click(); await settle();
+    out.checks.failure_message = document.getElementById("claim-error").textContent;
+    out.checks.failure_loading_hidden = hidden("claim-loading") && hidden("claim-view");
+    const hanging = claimButton("CLM-2024-2749").click(); await tick();
+    out.checks.timeout_loading_visible = !hidden("claim-loading");
+    fireLongTimers(); await hanging; await settle();
+    out.checks.timeout_message = document.getElementById("claim-error").textContent;
+    out.checks.timeout_loading_hidden = hidden("claim-loading");
+
+    // Step 11.5: the administrator (bob) sees usage and can change the limit, with validation.
+    await document.getElementById("logout").click();
+    document.getElementById("username").value = "bob";
+    document.getElementById("password").value = "harness-placeholder";
+    await document.getElementById("login-form").dispatch("submit"); await settle();
+    out.checks.bob_admin_button = !hidden("admin-open");
+    out.checks.bob_quota_line = hidden("quota-line") ? null : document.getElementById("quota-line").textContent;
+    await document.getElementById("admin-open").click(); await settle();
+    out.checks.admin_panel_visible = !hidden("admin-panel");
+    out.checks.admin_summary = document.getElementById("admin-summary").textContent;
+    out.checks.admin_usage_rows = document.getElementById("admin-usage").children.length;
+    for (const bad of ["abc", "-1", "2.5", "101", "1000"]) {
+      document.getElementById("admin-limit").value = bad;
+      await document.getElementById("admin-form").dispatch("submit"); await settle();
+      (out.checks.admin_invalid_errors ||= []).push(document.getElementById("admin-error").textContent);
+    }
+    out.checks.admin_puts_after_invalid = adminPuts.length;
+    document.getElementById("admin-limit").value = "50";
+    await document.getElementById("admin-form").dispatch("submit"); await settle();
+    out.checks.admin_put_bodies = adminPuts;
+    out.checks.admin_ok = hidden("admin-ok") ? null : document.getElementById("admin-ok").textContent;
+    out.checks.admin_error_after_save = hidden("admin-error");
   } catch (e) {
     out.errors.push(String(e && e.stack || e));
   }

@@ -205,18 +205,40 @@ def test_runner_sends_more_than_25_recommendations_for_one_user_without_429(tmp_
     own isolated app a quota of cases x repeats, scoped to the run."""
     from services import quota
 
-    monkeypatch.delenv(quota.QUOTA_ENV, raising=False)
+    monkeypatch.setenv(quota.QUOTA_ENV, "25")                      # the deployment value at the time
     cases = [c for c in load_dataset("evals/datasets/acceptance_150.jsonl").cases
              if c.input.user == "alice" and c.expectations.http_status == 200][:30]
-    assert len(cases) == 30 > quota.DEFAULT_DAILY_QUOTA
+    assert len(cases) == 30 > quota.daily_limit()
 
     outcomes = eval_runner.run_cases(cases, "deterministic", workdir=tmp_path / "work")
 
     statuses = [o.http_status for o in outcomes]
     assert 429 not in statuses and statuses == [200] * 30
     # Nothing carries over: the variable is restored and the counters are reset.
-    assert quota.QUOTA_ENV not in os.environ
-    assert quota.usage("alice") == (0, quota.DEFAULT_DAILY_QUOTA)
+    assert os.environ[quota.QUOTA_ENV] == "25"
+    assert quota.usage("alice") == (0, 25)
+
+
+def test_an_administrator_setting_never_limits_an_evaluation(tmp_path, monkeypatch):
+    """Step 11.5: a stored administrator limit (SSM) must not override the run's quota."""
+    from services import quota, quota_settings
+
+    class FakeSSM:
+        class exceptions:
+            class ParameterNotFound(Exception):
+                pass
+
+        def get_parameter(self, Name):
+            return {"Parameter": {"Name": Name, "Value": "1"}}       # an administrator set 1 per day
+
+    monkeypatch.setenv(quota_settings.PARAMETER_ENV, "/claimsense/app/daily-recommendation-quota")
+    monkeypatch.setattr(quota_settings, "_ssm", FakeSSM)               # survives quota.reset()
+    assert quota.daily_limit() == 1
+    cases = [c for c in load_dataset("evals/datasets/acceptance_150.jsonl").cases
+             if c.input.user == "alice" and c.expectations.http_status == 200][:3]
+    outcomes = eval_runner.run_cases(cases, "deterministic", workdir=tmp_path / "work")
+    assert [o.http_status for o in outcomes] == [200] * 3
+    assert os.environ[quota_settings.PARAMETER_ENV]                  # restored afterwards
 
 
 def test_runner_quota_is_exactly_the_run_size_and_only_during_the_run(tmp_path, monkeypatch):

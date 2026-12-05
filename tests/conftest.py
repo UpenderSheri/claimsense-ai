@@ -32,9 +32,11 @@ def _decision_log_out_of_logs(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def _fresh_recommendation_quota(monkeypatch):
     """Step 5.9: the daily quota is per process; every test starts at zero with the default limit."""
-    from services import quota
+    from services import admin, quota, quota_settings
     quota.reset()
     monkeypatch.delenv(quota.QUOTA_ENV, raising=False)
+    monkeypatch.delenv(quota_settings.PARAMETER_ENV, raising=False)   # Step 11.5: no SSM in tests
+    monkeypatch.delenv(admin.ADMIN_USERS_ENV, raising=False)
     yield
     quota.reset()
 

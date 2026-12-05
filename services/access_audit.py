@@ -29,7 +29,7 @@ AUDIT_FILE_ENV = "CLAIMSENSE_ACCESS_AUDIT_FILE"
 AUDIT_SINK_ENV = "CLAIMSENSE_ACCESS_AUDIT_SINK"
 AUDIT_SINKS = {"file", "stdout"}
 
-EVENTS = {"login", "token_validation", "authorization", "workflow", "mcp_call"}
+EVENTS = {"login", "token_validation", "authorization", "workflow", "mcp_call", "configuration"}
 RESULTS = {"allowed", "denied", "success", "error"}
 # SoW MCP contract AuditRecord: result is allowed | denied | error.
 MCP_RESULTS = {"allowed", "denied", "error"}
@@ -87,6 +87,8 @@ def log_access_event(
     specialist_route: str | None = None,
     engine: str | None = None,
     gate_fired: str | None = None,
+    old_value: str | int | None = None,
+    new_value: str | int | None = None,
 ) -> dict:
     """Append one access-audit record and return it.
 
@@ -99,6 +101,8 @@ def log_access_event(
     decision, specialist_route, engine, gate_fired: the recommendation outcome
                        (workflow success events, Step 5.3C). Codes only - never
                        prompts, document text, model prose or tokens.
+    old_value, new_value: a setting before and after an administrator change
+                       (configuration events, Step 11.5). Never secrets.
     """
     if event not in EVENTS:
         raise ValueError(f"Unknown audit event: {event}")
@@ -129,6 +133,8 @@ def log_access_event(
         "specialist_route": _clean(specialist_route),
         "engine": _clean(engine),
         "gate_fired": _clean(gate_fired),
+        "old_value": _clean(old_value),
+        "new_value": _clean(new_value),
         "contract_version": CONTRACT_VERSION,
     }
     line = json.dumps(record, ensure_ascii=True) + "\n"

@@ -1,0 +1,22 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "PassOnlyTheClaimAdvisorTaskRolesToEcsTasks",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": [
+        "arn:aws:iam::<ACCOUNT_ID>:role/claimadvisor-ecs-task",
+        "arn:aws:iam::<ACCOUNT_ID>:role/claimadvisor-ecs-task-execution"
+      ],
+      "Condition": {"StringEquals": {"iam:PassedToService": "ecs-tasks.amazonaws.com"}}
+    },
+    {
+      "Sid": "PassOnlyTheExpressInfrastructureRoleToEcs",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::<ACCOUNT_ID>:role/claimadvisor-ecs-express-infrastructure",
+      "Condition": {"StringEquals": {"iam:PassedToService": "ecs.amazonaws.com"}}
+    }
+  ]
+}

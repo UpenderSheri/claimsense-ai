@@ -33,7 +33,7 @@ from claimsense_eval.cost import cost_usd, load_pricing, load_settings, usage_of
 from claimsense_eval.loader import sha256_file
 from claimsense_eval.schema import EvalCase
 from claimsense_eval.scoring import DETERMINISTIC, LIVE, MOCKED, CaseOutcome
-from services import quota
+from services import quota, quota_settings
 
 MODES = (DETERMINISTIC, MOCKED, LIVE)
 WORKFLOW = "claimsense_agents.run_claim_workflow"
@@ -156,6 +156,8 @@ def run_cases(cases, mode: str, *, allow_live: bool = False, workdir=None, repea
             # evaluation request; this run's own app gets exactly the run's size.
             # Scoped to this run (restored on exit); the deployed default is untouched.
             quota.QUOTA_ENV: max(len(cases) * repeats, 1),
+            # Step 11.5: an administrator setting (SSM) must never override the run's quota.
+            quota_settings.PARAMETER_ENV: None,
         }))
         quota.reset()                                             # counters start at zero for this run ...
         stack.callback(quota.reset)                               # ... and leave nothing behind

@@ -3,6 +3,7 @@ import json
 import os
 import re
 import sys
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlparse
@@ -12,6 +13,7 @@ from mcp.client.stdio import get_default_environment, stdio_client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
 
+from services.request_log import elapsed_ms, log_mcp_timing
 from services.request_context import (
     REQUEST_ID_META_KEY,
     TOKEN_META_KEY,
@@ -220,34 +222,55 @@ async def open_session():
             yield session
 
 
+class _Timing:
+    """Step 11.5: measures one MCP read (session open, each tool call, total) and logs it."""
+
+    def __init__(self, operation: str):
+        self.operation = operation
+        self.start = time.perf_counter()
+        self.session_open_ms = None
+        self.tools_ms = {}
+
+    def opened(self):
+        self.session_open_ms = elapsed_ms(self.start)
+
+    async def call(self, session, tool_name: str, arguments: dict):
+        start = time.perf_counter()
+        try:
+            return await call_tool_checked(session, tool_name, arguments)
+        finally:
+            self.tools_ms[tool_name] = elapsed_ms(start)
+
+    def log(self, outcome: str):
+        try:
+            log_mcp_timing(request_id=current_request_id.get(), operation=self.operation,
+                           transport="http" if os.environ.get(MCP_URL_ENV) else "stdio", outcome=outcome,
+                           session_open_ms=self.session_open_ms, tools_ms=self.tools_ms,
+                           total_ms=elapsed_ms(self.start))
+        except Exception:
+            pass                                          # metrics never break a request
+
+
 async def _get_claim_data(claim_id: str):
-    async with open_session() as session:
-        # Retrieve the claim
-        claim = await call_tool_checked(
-            session,
-            "get_claim",
-            {"claim_id": claim_id},
-        )
-
-        # Retrieve the associated policy (authorized through the claim, DEC-013)
-        policy = await call_tool_checked(
-            session,
-            "get_policy",
-            {"claim_id": claim_id},
-        )
-
-        # Retrieve supporting documents
-        documents = await call_tool_checked(
-            session,
-            "get_documents",
-            {"claim_id": claim_id},
-        )
-
+    timing = _Timing("get_claim_data")
+    outcome = "error"
+    try:
+        async with open_session() as session:
+            timing.opened()
+            # Retrieve the claim
+            claim = await timing.call(session, "get_claim", {"claim_id": claim_id})
+            # Retrieve the associated policy (authorized through the claim, DEC-013)
+            policy = await timing.call(session, "get_policy", {"claim_id": claim_id})
+            # Retrieve supporting documents
+            documents = await timing.call(session, "get_documents", {"claim_id": claim_id})
+        outcome = "ok"
         return {
             "claim": claim,
             "policy": policy,
             "documents": documents,
         }
+    finally:
+        timing.log(outcome)
 
 
 # --- Step 5.9 (contract 2.1): original PDF for the console -------------------
@@ -260,9 +283,17 @@ async def get_document_pdf(claim_id: str, document_id: str) -> dict:
     not speak contract 2.x or the payload is malformed (fail closed).
     """
     async def _call():
-        async with open_session() as session:
-            return await call_tool_checked(session, "get_document_pdf",
+        timing = _Timing("get_document_pdf")
+        outcome = "error"
+        try:
+            async with open_session() as session:
+                timing.opened()
+                result = await timing.call(session, "get_document_pdf",
                                            {"claim_id": claim_id, "document_id": document_id})
+            outcome = "ok"
+            return result
+        finally:
+            timing.log(outcome)
     try:
         data = await _call()
     except BaseExceptionGroup as group:

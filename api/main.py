@@ -24,6 +24,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status  # noqa: E402
+from pydantic import BaseModel, ConfigDict, Field  # noqa: E402
 from fastapi.responses import RedirectResponse, Response  # noqa: E402
 from fastapi.security import OAuth2PasswordRequestForm  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
@@ -42,7 +43,8 @@ from services.auth import (  # noqa: E402
     get_jwt_secret,
     oauth2_scheme,
 )
-from services import quota  # noqa: E402
+from services import quota, quota_settings  # noqa: E402
+from services.admin import is_admin  # noqa: E402
 from services.rbac import (  # noqa: E402
     PERMISSION_REQUEST_RECOMMENDATION,
     accessible_claim_ids,
@@ -67,6 +69,11 @@ DOCUMENT_NOT_FOUND_DETAIL = "Document not found."
 DOCUMENT_NOT_READY_DETAIL = "This document is not available yet (OCR not completed)."
 CLAIM_READ_FAILED_DETAIL = "Claim details are unavailable."
 QUOTA_DETAIL = "Daily recommendation limit reached ({limit} per day). Try again tomorrow."
+RECOMMENDATIONS_DISABLED_DETAIL = "New recommendations are currently disabled by an administrator."
+QUOTA_UNAVAILABLE_DETAIL = ("New recommendations are temporarily unavailable (the limit setting cannot be read). "
+                            "Claim details can still be viewed.")
+ADMIN_DENIED_DETAIL = "Administrator access required."
+SETTINGS_UNAVAILABLE_DETAIL = "The setting could not be saved. The previous value is still in force."
 CONSOLE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
                "frame-src blob:; object-src 'none'; connect-src 'self'; base-uri 'none'; "
                "form-action 'self'; frame-ancestors 'none'")
@@ -106,7 +113,7 @@ async def request_id_and_metrics(request: Request, call_next):
             # Always revalidate the page and its assets (cheap with ETags), so a
             # browser never pairs a new page with an outdated cached script.
             response.headers["Cache-Control"] = "no-cache"
-        elif path.startswith(("/claims", "/me", "/token", "/policy-clauses")):
+        elif path.startswith(("/claims", "/me", "/token", "/policy-clauses", "/admin")):
             response.headers.setdefault("Cache-Control", "no-store")
         return response
     finally:
@@ -209,8 +216,13 @@ def claim_recommendation(
 
     # Step 5.9: daily cost brake, after authorization and before any MCP,
     # RAG or agent call (services/quota.py; in-memory, one task).
-    allowed, used, limit = quota.try_consume(user.user_id)
+    # Step 11.5: the limit is the administrator setting (SSM); if it cannot be
+    # read, new recommendations are blocked (503) - sign-in and claim reads are not affected.
+    allowed, used, limit, setting = quota.try_consume(user.user_id)
     if not allowed:
+        unavailable = setting == quota_settings.UNAVAILABLE
+        reason_code = ("quota_setting_unavailable" if unavailable
+                       else "recommendations_disabled" if limit == 0 else "daily_quota_exceeded")
         log_access_event(
             "authorization",
             action="claims:recommend:quota",
@@ -218,12 +230,14 @@ def claim_recommendation(
             user_group=decision.group,
             resource_id=claim_id,
             result="denied",
-            reason_code="daily_quota_exceeded",
-            reason=f"{used} of {limit} used today",
+            reason_code=reason_code,
+            reason=f"{used} of {limit} used today; setting {setting}",
             request_id=request_id,
         )
+        if unavailable:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=QUOTA_UNAVAILABLE_DETAIL)
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                            detail=QUOTA_DETAIL.format(limit=limit))
+                            detail=RECOMMENDATIONS_DISABLED_DETAIL if limit == 0 else QUOTA_DETAIL.format(limit=limit))
 
     # Run the unchanged Milestone 3 workflow with the request context set in
     # this worker thread (propagates into asyncio.run -> MCP client, which
@@ -345,9 +359,14 @@ def me(user: AuthenticatedUser = Depends(authenticated_user)):
     """The signed-in user's own profile (from the instructor data, never the token)."""
     profile = user_profile(user.user_id) or {"user_id": user.user_id, "name": None,
                                              "group": user.group, "role": user.group}
-    used, limit = quota.usage(user.user_id)
-    return {**profile, "can_view_documents": user.user_id in document_viewers(),
-            "recommendations_today": used, "daily_recommendation_limit": limit}
+    body = {**profile, "can_view_documents": user.user_id in document_viewers(),
+            "is_admin": is_admin(user.user_id)}
+    if body["is_admin"]:
+        # Step 11.5: usage is shown to administrators only; everyone's quota is
+        # still enforced on the server (claim_recommendation).
+        used, limit = quota.usage(user.user_id)
+        body.update(recommendations_today=used, daily_recommendation_limit=limit)
+    return body
 
 
 @app.get("/claims")
@@ -402,6 +421,71 @@ def policy_clauses(user: AuthenticatedUser = Depends(authenticated_user)):
     """Clause ids and titles of the policy manual (to label citations on the card)."""
     corpus = json.loads(CORPUS_FILE.read_text(encoding="utf-8")).get("corpus", [])
     return {"clauses": {c["id"]: c.get("title") for c in corpus if c.get("id")}}
+
+
+# --- Step 11.5: administrator settings (separate from the claims RBAC) -------------
+
+class QuotaUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    daily_limit: int = Field(ge=0, le=quota.MAX_DAILY_QUOTA)
+
+
+def _require_admin(user: AuthenticatedUser, request: Request, action: str) -> None:
+    """Administrator check on the server for every admin request; refusals are audited."""
+    if is_admin(user.user_id):
+        return
+    log_access_event("authorization", action=action, user_id=user.user_id, user_group=user.group,
+                     result="denied", reason_code="not_administrator", request_id=request.state.request_id)
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ADMIN_DENIED_DETAIL)
+
+
+def _quota_view() -> dict:
+    users = known_user_ids()
+    counts = quota.usage_today(users)
+    usage = []
+    for user_id in users:
+        profile = user_profile(user_id) or {}
+        usage.append({"user_id": user_id, "name": profile.get("name"), "role": profile.get("role"),
+                      "used_today": counts[user_id]})
+    limit, setting = quota.current_limit()
+    return {
+        "daily_limit": limit,
+        "setting_status": setting,              # ok | stale | memory | deployment | unavailable
+        "source": "deployment" if setting == "deployment" else "administrator",
+        "deployment_limit": quota.deployment_limit(),
+        "storage": quota_settings.storage(),
+        "max_limit": quota.MAX_DAILY_QUOTA,
+        "scope": "per user, per UTC day",
+        "usage": usage,
+    }
+
+
+@app.get("/admin/quota")
+def admin_quota(request: Request, user: AuthenticatedUser = Depends(authenticated_user)):
+    """The limit in force and today's usage per evaluator account (administrators only)."""
+    _require_admin(user, request, "admin:quota:read")
+    return _quota_view()
+
+
+@app.put("/admin/quota")
+def admin_update_quota(update: QuotaUpdate, request: Request,
+                       user: AuthenticatedUser = Depends(authenticated_user)):
+    """Change the daily limit (administrators only). Every attempt is audited with the old and new value."""
+    _require_admin(user, request, "admin:quota:update")
+    old_value = quota.daily_limit()
+    try:
+        quota_settings.set_limit(update.daily_limit)
+    except quota_settings.SettingsUnavailable:
+        log_access_event("configuration", action="admin:quota:update", user_id=user.user_id,
+                         user_group=user.group, resource_id="daily_recommendation_quota", result="error",
+                         reason_code="settings_store_unavailable", old_value=old_value,
+                         new_value=update.daily_limit, request_id=request.state.request_id)
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=SETTINGS_UNAVAILABLE_DETAIL)
+    log_access_event("configuration", action="admin:quota:update", user_id=user.user_id,
+                     user_group=user.group, resource_id="daily_recommendation_quota", result="success",
+                     reason_code="quota_changed", old_value=old_value, new_value=update.daily_limit,
+                     request_id=request.state.request_id)
+    return _quota_view()
 
 
 @app.get("/", include_in_schema=False)

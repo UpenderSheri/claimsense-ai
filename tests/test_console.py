@@ -55,7 +55,9 @@ def test_me_shows_the_users_own_name_and_role(client, login, user, role):
     body = response.json()
     assert body["user_id"] == user and body["role"] == role and body["name"]
     assert body["can_view_documents"] is True
-    assert body["recommendations_today"] == 0 and body["daily_recommendation_limit"] == quota.DEFAULT_DAILY_QUOTA
+    # Step 11.5: no administrators configured -> nobody sees usage (the quota is still enforced).
+    assert body["is_admin"] is False
+    assert "recommendations_today" not in body and "daily_recommendation_limit" not in body
     assert response.headers["Cache-Control"] == "no-store"
 
 
@@ -203,7 +205,7 @@ def test_daily_quota_returns_429_before_the_workflow(client, login, audit_record
         assert client.post(f"/claims/{ALICE_CLAIM}/recommendation", headers=bob).status_code == 200
 
 
-@pytest.mark.parametrize("raw, expected", [(None, 25), ("", 25), ("3", 3), ("-1", 0), ("lots", 0)])
+@pytest.mark.parametrize("raw, expected", [(None, 100), ("", 100), ("3", 3), ("-1", 0), ("lots", 0)])
 def test_quota_configuration_fails_closed(raw, expected, monkeypatch):
     if raw is None:
         monkeypatch.delenv(quota.QUOTA_ENV, raising=False)
@@ -250,7 +252,7 @@ def test_console_branding_layout_and_loading_state():
     script = (CONSOLE / "app.js").read_text(encoding="utf-8")
     assert "<title>AI Claim Advisor · Intelligent Insurance Claims Recommendation System</title>" in html
     assert html.count(">ACA<") == 2 and "Intelligent Insurance Claims Recommendation System" in html
-    order = ["claim-title", "recommend", "rec-placeholder", "rec-loading", "decision-card", "confirmation",
+    order = ["admin-panel", "claim-loading", "claim-error", "claim-title", "recommend", "rec-placeholder", "rec-loading", "decision-card", "confirmation",
              "figures", "fraud", "reason", "citations", "concerns", "claim-details", "policy-details", "documents"]
     positions = [html.index(f'id="{element}"') for element in order]
     assert positions == sorted(positions)
@@ -299,6 +301,38 @@ def test_claim_selection_recommendation_and_pdf_work_in_the_executed_console():
     assert c["pdf_modal_visible"] and c["pdf_src"].startswith("blob:") and c["pdf_modal_closed"]
     assert c["forbidden_message"].startswith("Access denied")
     assert out["calls"][:5] == ["POST /token", "GET /me", "GET /claims", "GET /policy-clauses", "GET /claims/CLM-2024-1800"]
+
+
+@needs_node
+def test_claim_loading_indicator_handles_success_stale_failure_and_timeout():
+    """Step 11.5: "Loading claim..." appears at once; only the latest selection updates the page."""
+    out = run_console(CONSOLE / "app.js")
+    assert out["errors"] == []
+    c = out["checks"]
+    assert c["loading_shown_immediately"]
+    html = (CONSOLE / "index.html").read_text(encoding="utf-8")
+    loading = html.split('id="claim-loading"')[1].split("</div>")[0]
+    assert "<strong>Loading claim...</strong>" in loading and 'role="status"' in html.split('id="claim-loading"')[1][:60]
+    assert c["newer_claim_shown"] and c["stale_response_ignored"]
+    assert c["failure_message"] == "Claim data is temporarily unavailable. Please try again." and c["failure_loading_hidden"]
+    assert c["timeout_loading_visible"] and c["timeout_loading_hidden"]
+    assert c["timeout_message"] == "Loading took too long. Please try again."
+
+
+@needs_node
+def test_usage_is_hidden_from_regular_users_and_the_administrator_can_change_the_limit():
+    out = run_console(CONSOLE / "app.js")
+    assert out["errors"] == []
+    c = out["checks"]
+    assert c["alice_quota_hidden"] and c["alice_admin_hidden"]
+    assert c["bob_admin_button"] and c["bob_quota_line"] == "Recommendations used today: 2 of 100."
+    assert c["admin_panel_visible"] and c["admin_usage_rows"] == 5
+    assert "Current limit: 100" in c["admin_summary"] and "saved persistently" in c["admin_summary"]
+    assert "0 disables new recommendations" in c["admin_summary"]
+    assert c["admin_invalid_errors"] == ["Enter a whole number from 0 to 100."] * 5
+    assert c["admin_puts_after_invalid"] == 0                     # invalid input never reaches the server
+    assert [_json.loads(b) for b in c["admin_put_bodies"]] == [{"daily_limit": 50}]
+    assert c["admin_ok"] == "Saved. The limit is now 50 per user per day." and c["admin_error_after_save"]
 
 
 @needs_node
@@ -351,12 +385,13 @@ def test_console_is_always_revalidated_and_api_responses_are_never_stored(client
 
 
 def test_application_enforces_the_default_quota_before_any_model_call(client, login, audit_records):
-    """The deployed default (25 per user per UTC day) still applies outside evaluations."""
+    """The default (Step 11.5: 100 per user per UTC day) still applies outside evaluations."""
     assert quota.QUOTA_ENV not in __import__("os").environ
     alice = login("alice")
     with patch("api.main.run_claim_workflow", return_value={"claim_id": ALICE_CLAIM}) as workflow:
         statuses = [client.post(f"/claims/{ALICE_CLAIM}/recommendation", headers=alice).status_code
                     for _ in range(quota.DEFAULT_DAILY_QUOTA + 1)]
-    assert statuses == [200] * 25 + [429]
-    assert workflow.call_count == 25                                # the 26th never reached MCP, RAG or agents
+    assert quota.DEFAULT_DAILY_QUOTA == 100
+    assert statuses == [200] * 100 + [429]
+    assert workflow.call_count == 100                               # the 101st never reached MCP, RAG or agents
     assert sum(r["reason_code"] == "daily_quota_exceeded" for r in audit_records()) == 1

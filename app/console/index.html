@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AI Claim Advisor · Intelligent Insurance Claims Recommendation System</title>
-  <link rel="stylesheet" href="styles.css?v=ade27394ed7a">
-  <script src="app.js?v=2308f70efeb8" defer></script>
+  <link rel="stylesheet" href="styles.css?v=04aebad64e39">
+  <script src="app.js?v=c3499d58ba30" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -21,6 +21,7 @@
         <span class="who-name" id="who-name"></span>
         <span class="role-badge" id="who-role"></span>
       </div>
+      <button class="btn btn-ghost hidden" id="admin-open" type="button">Administration</button>
       <button class="btn btn-ghost" id="logout" type="button">Sign out</button>
     </div>
   </header>
@@ -57,7 +58,7 @@
         </div>
         <input id="claim-filter" type="search" placeholder="Filter by claim number" aria-label="Filter claims">
         <ul class="claim-list" id="claim-list"></ul>
-        <p class="muted small" id="quota-line"></p>
+        <p class="muted small hidden" id="quota-line"></p>
       </aside>
 
       <div class="content">
@@ -66,6 +67,33 @@
           <p class="muted">Choose one of the claims you are authorized to review. Its details, policy and
             supporting documents load through the secure data service, which checks your access again and
             records an audit entry.</p>
+        </div>
+
+        <!-- Administrator settings (shown only to administrators; the server checks every request) -->
+        <div class="card hidden" id="admin-panel">
+          <div class="admin-head">
+            <h2>Administration · Daily recommendation limit</h2>
+            <button class="btn btn-ghost" id="admin-close" type="button">Close</button>
+          </div>
+          <p class="muted small" id="admin-summary"></p>
+          <form class="admin-form" id="admin-form" autocomplete="off" novalidate>
+            <label for="admin-limit">New limit per user per day</label>
+            <input id="admin-limit" name="daily_limit" type="number" min="0" step="1" inputmode="numeric" required>
+            <button class="btn btn-primary" id="admin-save" type="submit">Save</button>
+          </form>
+          <div class="alert alert-error hidden" id="admin-error" role="alert"></div>
+          <div class="alert alert-ok hidden" id="admin-ok" role="status"></div>
+          <table class="table">
+            <thead><tr><th>User</th><th>Name</th><th>Role</th><th>Used today</th></tr></thead>
+            <tbody id="admin-usage"></tbody>
+          </table>
+          <p class="fineprint">Every change is recorded in the audit log with the old and new value. Usage counters
+            restart from zero when the service restarts.</p>
+        </div>
+
+        <div class="card loading hidden" id="claim-loading" role="status" aria-live="polite">
+          <span class="spinner" aria-hidden="true"></span>
+          <strong>Loading claim...</strong>
         </div>
 
         <div class="alert alert-error hidden" id="claim-error" role="alert"></div>

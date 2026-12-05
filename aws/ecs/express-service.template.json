@@ -3,6 +3,7 @@
   "cluster": "claimadvisor",
   "infrastructureRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/claimadvisor-ecs-express-infrastructure",
   "executionRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/claimadvisor-ecs-task-execution",
+  "taskRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/claimadvisor-ecs-task",
   "cpu": "512",
   "memory": "1024",
   "cpuArchitecture": "X86_64",
@@ -16,7 +17,10 @@
       {"name": "CLAIMSENSE_MCP_URL", "value": "https://6yy6isctp4zjiye4z5lzzxpzhy0xxrgb.lambda-url.us-east-1.on.aws/mcp"},
       {"name": "CLAIMSENSE_CREDENTIALS_FILE", "value": "/tmp/credentials.json"},
       {"name": "CLAIMSENSE_ACCESS_AUDIT_SINK", "value": "stdout"},
-      {"name": "CLAIMSENSE_DAILY_RECOMMENDATION_QUOTA", "value": "25"}
+      {"name": "CLAIMSENSE_DAILY_RECOMMENDATION_QUOTA", "value": "100"},
+      {"name": "CLAIMSENSE_ADMIN_USERS", "value": "bob"},
+      {"name": "CLAIMSENSE_QUOTA_PARAMETER", "value": "/claimsense/app/daily-recommendation-quota"},
+      {"name": "AWS_DEFAULT_REGION", "value": "us-east-1"}
     ],
     "secrets": [
       {"name": "OPENAI_API_KEY", "valueFrom": "arn:aws:ssm:us-east-1:<ACCOUNT_ID>:parameter/claimsense/app/openai-api-key"},

@@ -246,8 +246,19 @@ how to verify them.
   (contract 2.1).
 - PDFs: only for `CLAIMSENSE_DOCUMENT_VIEWERS` (default: the five instructor
   accounts), and only for OCR-Completed inventory documents.
-- `CLAIMSENSE_DAILY_RECOMMENDATION_QUOTA` (default 25 per user per UTC day) is
-  kept in memory; it resets on restart.
+- Daily recommendation quota (Step 11.5): **per user, per UTC day**, default
+  100, enforced on the server with a 429 before any MCP, RAG or model call.
+  The usage counters are kept in memory and reset on restart.
+- Administrators (`CLAIMSENSE_ADMIN_USERS`, comma-separated; unset means
+  nobody) see the usage and can change the limit under **Administration**
+  (`GET`/`PUT /admin/quota`, a whole number from 0 to 100; 0 disables new
+  recommendations). This grants no claim access. Every change is audited with
+  the old and new value.
+- With `CLAIMSENSE_QUOTA_PARAMETER` set (the deployment), the limit is read
+  only from that SSM parameter and survives restarts. If no valid value can be
+  read, new recommendations are blocked (503); sign-in and claim reading keep
+  working. Without it, the limit is in memory
+  (`CLAIMSENSE_DAILY_RECOMMENDATION_QUOTA` until an administrator changes it).
 
 ## CI/CD: build -> eval gate -> ECR (SoW D4, ADR-032)
 

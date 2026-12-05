@@ -1,21 +1,203 @@
-# Enhancement backlog (Step 11.5)
+# Step 11.5: application improvements (implementation plan and status)
 
-**Status:** scheduled as **Step 11.5**: after the incident drill (Step 11),
-before final submission (Step 12). Not implemented yet. Items 1–5 change the
-application, so they need offline tests, one gated CI release (about $0.17;
-the newly gated image is then deployed by digest), a redeploy of the ECS
-service, and re-verification of the custom-domain rule and the A2 alarm's
-target groups after the update.
-**Audience:** the project owner, after grading.
+**Status:** implemented **locally** (items 1–4 and the item 5 instrumentation);
+the full offline suite passes. **Not done yet, each needing the owner's
+approval:** the AWS changes (SSM parameter, task role), the paid gated CI
+release, the production deployment and the image-rollback rehearsal. Step 12
+(final submission) follows.
+**Audience:** the project owner and reviewers.
 
-| # | Enhancement | Notes |
+## 1. Recommendation quota
+
+- **Per user, per UTC day:** one application-wide limit applied to each user
+  separately, not a shared pool. Counters are keyed by (user, date).
+- **Default 100.** Enforcement is unchanged: a refusal comes before any MCP,
+  RAG or model call and is audited.
+  - Over the limit: 429.
+  - Limit 0 (disabled): 429 "New recommendations are currently disabled by an
+    administrator".
+  - Setting unreadable: 503.
+- **OpenAI cost:** the live evaluations cost about $0.12–0.17 per 150
+  recommendations, about $0.001 each (model-assisted cases cost more,
+  rule-decided ones nothing). The worst case at 100 per user: 5 accounts × 100
+  = 500 a day ≈ **$0.50–1.00 a day**, which would be about $15–30 a month only
+  if every account used its full quota every day. Expected grading use is a few
+  dollars. The OpenAI key's own limit ($5 a month, recorded in
+  `aws/DEPLOYMENT.md`) is the hard backstop: beyond it, recommendations fail
+  rather than overspend.
+
+## 2. Usage hidden from regular users
+
+`/me` returns `is_admin`, and the usage fields only for administrators. The
+console shows the usage line only to them. Every user's quota is still
+enforced on the server.
+
+## 3. Administrator screen and persistent setting
+
+| Aspect | Design |
+|---|---|
+| Who | `CLAIMSENSE_ADMIN_USERS` (comma-separated); the deployment sets `bob`. If unset, nobody is an administrator (fail closed) |
+| Separation | `services/admin.py` grants **no** claim access. Claims stay under `services/rbac.py`, unchanged (tested with alice as admin: david's claim is still 403) |
+| API | `GET /admin/quota` returns the limit, setting status, storage and today's usage per account. `PUT /admin/quota` takes `{"daily_limit": n}`: a strict integer **0–100**, no extra fields. A non-admin gets 403, audited as `not_administrator` |
+| Audit | Event `configuration`, action `admin:quota:update`, recording the administrator, timestamp, old value, new value and result (success or error) |
+| Console | **Administration** (admins only): the limit and its status, a usage table, a validated number field, and success or error messages |
+| Storage | SSM `/claimsense/app/daily-recommendation-quota`: a Standard-tier String, initial value 100, not secret |
+
+**Read policy when SSM is configured** (`services/quota_settings.py`; never
+fails open):
+
+| Situation | Effect |
+|---|---|
+| Valid value read (0–100) | Used and re-read every 60 s |
+| Nothing valid read yet: SSM unreachable, parameter missing or invalid | New recommendations **blocked** (503). There is **no fallback** to 100 |
+| A read fails after a valid value was read | The last valid value stays in force for **at most 15 minutes** after the last successful read (maximum staleness), with a retry every 10 s. After that, blocked until a read succeeds |
+| A read returns an invalid value | Blocked at once: the configuration is wrong, not a transient failure |
+| Sign-in, claim list, claim details, PDFs | Never read the setting, so they keep working |
+
+**Write policy:** SSM is written first; the value in force changes only after
+success. On failure: 503 "The previous value is still in force", the previous
+setting stays, and the failed attempt is audited. Logs record the exception
+class only.
+
+**Restarts:** the setting is read back from SSM by every new process (tested
+with a simulated restart). It's verified live after the deployment and after
+each rollback transition.
+
+**Evaluation isolation:** the live-evaluation runner raises the quota only for
+its own in-process test application, by setting the environment and removing
+the SSM parameter name.
+- The served application never imports the runner.
+- The quota modules take no request input (no headers, query parameters or
+  cookies).
+- With SSM configured, the environment value is ignored entirely.
+- Tested: headers such as `X-Eval-Mode`, `CLAIMSENSE_EVAL_MODE` and
+  `X-Claimsense-Quota`, and query parameters such as `?quota=1000`, change
+  nothing. An administrator's SSM limit can never cap an evaluation either.
+
+**IAM (owner approval needed):**
+- **New task role** `claimadvisor-ecs-task`:
+  - trust: `ecs-tasks.amazonaws.com`, limited by `aws:SourceAccount` and
+    `aws:SourceArn`;
+  - one inline policy: `ssm:GetParameter` and `ssm:PutParameter` on the one
+    parameter ARN (`aws/iam/claimadvisor-ecs-task-*.json`);
+  - no KMS (the parameter is a String), and the execution role is unchanged.
+- **`iam:PassRole`:** `UpdateExpressGatewayService` accepts `taskRoleArn`
+  (confirmed by the owner from the AWS documentation). The caller must be
+  allowed to pass it.
+  - `aws/iam/claimadvisor-deployer-passrole-policy.json` scopes this to the
+    three ClaimAdvisor roles:
+    - task and execution roles, only to `ecs-tasks.amazonaws.com`;
+    - the infrastructure role, only to `ecs.amazonaws.com`.
+  - It's needed only for a least-privilege deployer. The CloudShell
+    administrator session already has the permission.
+  - The Codespace deployer (`claimsense-deployer`) doesn't deploy ECS and
+    isn't changed.
+
+**Cost:** the Standard-tier parameter and its standard-throughput API calls
+are free. **$0.**
+
+**New dependency:** `boto3==1.44.19` plus `botocore`, `jmespath` and
+`s3transfer`, pinned by a dry-run resolution. It's imported only when SSM is
+configured.
+
+## Usage counters: not persistent (limitation)
+
+This is separate from the limit, which *is* persistent.
+- The per-user counters for the current day live in the API process's memory.
+- A restart or redeployment (including each rollback transition) resets them
+  to zero, so a user could make up to another full limit that day. The worst
+  extra cost per restart is 500 × about $0.001.
+- With more than one task, each would count separately. The service is pinned
+  to one task.
+- Making the counters persistent would need a shared store such as DynamoDB
+  or ElastiCache. Not introduced without approval.
+
+## 4. Loading indicator
+
+"Loading claim..." (`role="status"`) appears as soon as a claim is selected.
+- **Stale responses:** each selection gets a sequence number. Only the latest
+  selection may render, show an error or hide the indicator, so a slower,
+  older response or failure never overwrites a newer claim.
+- **Timeout:** 30 s through `AbortController`, showing "Loading took too
+  long".
+- **Failures** hide the indicator and show the error.
+- **Tests:** the DOM harness tests cover each case.
+
+## 5. Claim-loading performance: measure first
+
+- **Implemented:** instrumentation only.
+  - Each MCP read logs `mcp_timing` with the session open, each tool call and
+    the total, tied to the request id. No claim data or tokens are logged.
+- **Current structure:**
+  - One MCP session per claim read: 4 sequential Function URL round trips
+    (initialize plus 3 tools).
+  - A new session and TLS connection per request.
+- **Measurement** (`~/claimadvisor_perf.py`, owner-run, read-only, no model
+  calls):
+  - our requests are identified by the `X-Request-ID` the API returns, so app
+    figures cover our requests only;
+  - Lambda `REPORT` lines carry no app request id. The script therefore
+    checks that no other claim traffic reached the app or the Lambda in the
+    window, and reports Lambda figures as attributable only when that holds;
+  - with 10 samples, p95 is **indicative**;
+  - "unattributed overhead" is app time minus attributed Lambda execution
+    (network, Function URL, TLS, session handling, serialisation together).
+    It is not an exact network figure.
+- **Decision rule:** no architectural change before the baseline. Candidates,
+  in order:
+  1. connection reuse across requests;
+  2. session reuse;
+  3. caching.
+
+  All of them keep the per-request user JWT, RBAC and data isolation.
+
+## 6. Deployment and container-image rollback rehearsal (AC-8)
+
+**Does a digest-only update roll back the whole configuration? No.**
+- An Express update creates a new service revision from the values supplied.
+  Changing only the image would keep the new environment (admin allowlist,
+  SSM parameter name, quota 100) and the task role.
+- So the rollback applies the **complete previous container definition**
+  (image digest, environment, secrets, command), saved from the live service
+  before the deployment. A diff then proves it matches.
+- **The task role** may stay attached after rollback, since an update may
+  not be able to remove `taskRoleArn`. That's harmless: the previous image
+  makes no AWS calls, and the role can only read and write one non-secret
+  parameter. It's recorded as a known difference.
+- **The SSM parameter** stays and is unused by the old image.
+
+**Sequence** (CloudShell, each step after approval):
+
+| # | Action | Verify after it |
 |---|---|---|
-| 1 | Raise the daily recommendation quota from 25 to 100 per user | Deployment setting `CLAIMSENSE_DAILY_RECOMMENDATION_QUOTA`; check the OpenAI key's monthly limit and the budget alerts first |
-| 2 | Hide recommendation usage from regular users | Console shows "Recommendations used today" only to administrators; the API's `/me` fields are adjusted accordingly |
-| 3 | Administrator-only settings screen to manage the quota | Needs an administrator role (not one of the four CMS groups), RBAC-protected endpoints, audit of changes and persistent storage (the quota is in memory today) |
-| 4 | Loading spinner when selecting a claim | Claim details load through MCP and can take a moment |
-| 5 | Investigate slow claim loading | Measure the MCP round trips (one Lambda session per request, cold starts); consider reusing sessions or caching read-only metadata |
+| 0 | Save the live service description (`pre-11.5`) as evidence; run the item 5 baseline | — |
+| 1 | Create the SSM parameter (100) and the task role with its policy | Parameter value 100 (String, Standard); role trust and policy as in the repo |
+| 2 | Commit and push; free CI; then the **one paid gated run** (about $0.17, $1.60 cap) publishes the new image | Gate passed; digest recorded |
+| 3 | **Deploy**: the new image by digest plus the new environment and `taskRoleArn` | Checks A |
+| 4 | **Rollback**: re-apply the saved `pre-11.5` definition (`93cf175…`, `sha256:a097adf9…`, quota 25, no admin or SSM variables) | Checks A, plus a diff of the container definition against `pre-11.5` |
+| 5 | **Roll forward**: re-apply step 3's definition | Checks A; the admin setting read back from SSM |
+| 6 | Item 5 "after" measurement; incident-report addendum; AC-8 updated only if the evidence meets it | — |
 
-Also recorded for later: the `docs/guest_access_design.md` guest accounts,
-moving to Lightsail (`docs/hosting_strategy.md`), HSTS and an HTTP→HTTPS
-redirect, and upgrading the GitHub Actions to their Node 24 versions.
+**Checks A**, after every transition:
+1. The service is ACTIVE with a COMPLETED deployment, running the expected
+   digest.
+2. The listener still has the ACM certificate.
+3. The host rule still lists the Express host, `claimadvisor.ai` and
+   `www.claimadvisor.ai`.
+4. A2's two target groups are unchanged, with one healthy target.
+5. All alarms are OK.
+6. Both domains' health returns 200.
+7. Sign-in and an authenticated claim read return 200.
+8. After deploy and roll-forward only: bob's `/admin/quota` returns 200 with
+   status `ok`; alice gets 403; the console shows no usage to alice.
+
+**Additional cost:** no new AWS resources beyond the free parameter and role.
+- During each transition, Express runs the old and new task side by side for
+  a few minutes (cents).
+- The paid gate is about $0.17 of OpenAI.
+
+## Later (not in this release)
+
+Guest accounts (`docs/guest_access_design.md`), Lightsail
+(`docs/hosting_strategy.md`), HSTS and an HTTP→HTTPS redirect, Node 24 GitHub
+Actions, and persistent usage counters.

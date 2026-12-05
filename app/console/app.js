@@ -4,7 +4,8 @@
 // - The UI holds no business logic: decisions, figures and permissions come from the API.
 "use strict";
 
-const state = { token: null, me: null, claims: [], claimId: null, clauses: {}, pdfUrl: null, timer: null, busy: false };
+const state = { token: null, me: null, claims: [], claimId: null, claimSeq: 0, clauses: {}, pdfUrl: null, timer: null, busy: false };
+const CLAIM_TIMEOUT_MS = 30000;                       // a claim read normally takes a few seconds
 const $ = (id) => document.getElementById(id);
 
 const DECISIONS = {
@@ -60,15 +61,21 @@ class ApiError extends Error {
   constructor(status, detail) { super(detail); this.status = status; this.detail = detail; }
 }
 
-async function api(path, { method = "GET", body, raw = false } = {}) {
+async function api(path, { method = "GET", body, json, raw = false, timeoutMs = 0 } = {}) {
   const headers = {};
   if (state.token) headers.Authorization = `Bearer ${state.token}`;
   if (body instanceof URLSearchParams) headers["Content-Type"] = "application/x-www-form-urlencoded";
+  if (json !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(json); }
+  const controller = timeoutMs ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   let response;
   try {
-    response = await fetch(path, { method, headers, body, cache: "no-store" });
+    response = await fetch(path, { method, headers, body, cache: "no-store", signal: controller ? controller.signal : undefined });
   } catch {
+    if (controller && controller.signal.aborted) throw new ApiError(0, "Loading took too long. Please try again.");
     throw new ApiError(0, "The server could not be reached. Check your connection and try again.");
+  } finally {
+    if (timer) clearTimeout(timer);
   }
   if (!response.ok) {
     let detail = "";
@@ -92,6 +99,7 @@ function explain(error, context) {
     409: error.detail || "Not available yet.",
     429: error.detail || "Daily limit reached.",
     502: "Claim data is temporarily unavailable. Please try again.",
+    503: error.detail || "Temporarily unavailable. Please try again later.",
   };
   return messages[error.status] || "Something went wrong while processing the request. Please try again.";
 }
@@ -149,7 +157,10 @@ async function signIn(event) {
 
 function signOut(message) {
   state.token = null; state.me = null; state.claims = []; state.claimId = null;
+  state.claimSeq += 1;                                // any claim still loading is ignored
   closePdf();
+  show($("claim-loading"), false);
+  show($("admin-panel"), false); show($("admin-open"), false); show($("quota-line"), false);
   stopTimer();
   state.busy = false;
   show($("app-view"), false); show($("session"), false); show($("login-view"), true);
@@ -164,13 +175,18 @@ async function loadWorkspace() {
   state.me = me; state.claims = claims.claims; state.clauses = clauses.clauses || {};
   $("who-name").textContent = me.name ? `${me.name} (${me.user_id})` : me.user_id;
   $("who-role").textContent = me.role || me.group;
-  updateQuota(me.recommendations_today, me.daily_recommendation_limit);
+  updateQuota(me);
+  show($("admin-open"), me.is_admin === true);
   show($("login-view"), false); show($("session"), true); show($("app-view"), true);
   renderClaimList();
 }
 
-function updateQuota(used, limit) {
-  $("quota-line").textContent = `Recommendations used today: ${used} of ${limit}.`;
+// Usage is shown to administrators only (the server omits it for everyone else).
+function updateQuota(me) {
+  const visible = Boolean(me && me.is_admin === true && Number.isFinite(me.daily_recommendation_limit));
+  $("quota-line").textContent = visible
+    ? `Recommendations used today: ${me.recommendations_today} of ${me.daily_recommendation_limit}.` : "";
+  show($("quota-line"), visible);
 }
 
 // ---------------------------------------------------------------- Claims
@@ -220,21 +236,27 @@ function resetRecommendationArea() {
 }
 
 async function selectClaim(claimId) {
+  const seq = ++state.claimSeq;                       // only the latest selection may update the page
   state.claimId = claimId;
   renderClaimList();
   setError($("claim-error"), "");
   resetRecommendationArea();
+  show($("admin-panel"), false);
   show($("empty-state"), false);
   show($("claim-view"), false);
+  show($("claim-loading"), true);
   $("claim-title").textContent = claimId;
   try {
-    const data = await api(`/claims/${encodeURIComponent(claimId)}`);
-    if (state.claimId !== claimId) return;          // another claim was selected meanwhile
+    const data = await api(`/claims/${encodeURIComponent(claimId)}`, { timeoutMs: CLAIM_TIMEOUT_MS });
+    if (seq !== state.claimSeq) return;               // another claim was selected meanwhile
     renderClaim(data);
     show($("claim-view"), true);
   } catch (error) {
+    if (seq !== state.claimSeq) return;               // a stale failure never hides the current claim
     const message = explain(error);
     if (message) setError($("claim-error"), message);
+  } finally {
+    if (seq === state.claimSeq) show($("claim-loading"), false);
   }
 }
 
@@ -356,8 +378,8 @@ async function recommend() {
     state.busy = false;
     button.disabled = false;
     button.textContent = "Generate recommendation";
-    if (state.token) {
-      api("/me").then((me) => updateQuota(me.recommendations_today, me.daily_recommendation_limit)).catch(() => {});
+    if (state.token && state.me && state.me.is_admin === true) {
+      api("/me").then(updateQuota).catch(() => {});
     }
   }
 }
@@ -451,10 +473,77 @@ function renderRecommendation(r) {
   if (!items.length) { const li = document.createElement("li"); li.className = "muted"; li.textContent = "None."; concerns.append(li); }
 }
 
+// ---------------------------------------------------------------- Administration (Step 11.5)
+// The page only offers these controls; the server checks the administrator role on every request.
+async function openAdmin() {
+  setError($("admin-error"), ""); show($("admin-ok"), false);
+  show($("admin-panel"), true);
+  try {
+    renderAdmin(await api("/admin/quota"));
+  } catch (error) {
+    const message = error.status === 403 ? "Administrator access required." : explain(error);
+    if (message) setError($("admin-error"), message);
+  }
+}
+
+function renderAdmin(view) {
+  const status = {
+    ok: "saved persistently",
+    stale: "saved persistently; showing the last value read because the store is briefly unreachable",
+    memory: "kept in memory until restart",
+    deployment: "deployment default; kept in memory until restart",
+    unavailable: "THE SETTING CANNOT BE READ: new recommendations are blocked until it can",
+  }[view.setting_status] || view.setting_status;
+  $("admin-summary").textContent = `Current limit: ${view.daily_limit} recommendations per user per UTC day `
+    + `(${status}; allowed range 0–${view.max_limit}; 0 disables new recommendations).`;
+  $("admin-limit").max = String(view.max_limit);
+  $("admin-limit").value = String(view.daily_limit);
+  state.adminMax = view.max_limit;
+  const body = $("admin-usage");
+  clear(body);
+  for (const u of view.usage || []) {
+    const row = document.createElement("tr");
+    for (const value of [u.user_id, u.name, u.role, `${u.used_today} of ${view.daily_limit}`]) {
+      const td = document.createElement("td"); td.textContent = text(value); row.append(td);
+    }
+    body.append(row);
+  }
+}
+
+async function saveAdmin(event) {
+  event.preventDefault();
+  setError($("admin-error"), ""); show($("admin-ok"), false);
+  const raw = String($("admin-limit").value).trim();
+  const max = Number.isFinite(state.adminMax) ? state.adminMax : 100;
+  if (!/^\d+$/.test(raw) || Number(raw) > max) {
+    setError($("admin-error"), `Enter a whole number from 0 to ${max}.`);
+    return;
+  }
+  const button = $("admin-save");
+  button.disabled = true;
+  try {
+    const view = await api("/admin/quota", { method: "PUT", json: { daily_limit: Number(raw) } });
+    renderAdmin(view);
+    $("admin-ok").textContent = `Saved. The limit is now ${view.daily_limit} per user per day.`;
+    show($("admin-ok"), true);
+    api("/me").then(updateQuota).catch(() => {});
+  } catch (error) {
+    const messages = { 403: "Administrator access required.", 422: `Enter a whole number from 0 to ${max}.`,
+      503: error.detail || "The setting could not be saved. The previous value is still in force." };
+    const message = messages[error.status] || explain(error);
+    if (message) setError($("admin-error"), message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
 // ---------------------------------------------------------------- Wiring
 document.addEventListener("DOMContentLoaded", () => {
   $("login-form").addEventListener("submit", signIn);
   $("logout").addEventListener("click", () => signOut("You have signed out."));
+  $("admin-open").addEventListener("click", openAdmin);
+  $("admin-close").addEventListener("click", () => show($("admin-panel"), false));
+  $("admin-form").addEventListener("submit", saveAdmin);
   $("claim-filter").addEventListener("input", renderClaimList);
   $("recommend").addEventListener("click", recommend);
   $("pdf-close").addEventListener("click", closePdf);
