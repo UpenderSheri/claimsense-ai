@@ -226,6 +226,13 @@ export CLAIMSENSE_ACCESS_TOKEN=$(python scripts/get_token.py bob)
 docker run --rm -e CLAIMSENSE_JWT_SECRET -e CLAIMSENSE_ACCESS_TOKEN claimsense-ai python -m mcp_client.test_client
 ```
 
+## Live deployment
+
+**https://claimadvisor.ai**: AI Claim Advisor on Amazon ECS Express Mode (the gated release image
+`93cf175…`, pinned by digest), with the MCP server on AWS Lambda. Evaluator accounts as in
+[docs/demo_guide.md](docs/demo_guide.md); passwords are provided separately. Deployment record:
+[aws/DEPLOYMENT.md](aws/DEPLOYMENT.md).
+
 ## Evaluator console (ADR-033)
 
 Run the API (or the Docker image) and open `http://127.0.0.1:8000/`. Sign in as

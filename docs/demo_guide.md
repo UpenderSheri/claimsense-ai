@@ -11,8 +11,7 @@ confirmation by a licensed adjuster.
 
 ## 1. Sign in
 
-Open the application URL. The deployed HTTPS URL is given with the submission;
-locally it is `http://127.0.0.1:8000/`.
+Open **https://claimadvisor.ai** (or, locally, `http://127.0.0.1:8000/`).
 
 | Username | Name | Role | Claims available |
 |---|---|---|---|

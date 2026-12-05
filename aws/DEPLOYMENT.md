@@ -363,7 +363,33 @@ locally:
   - `token_validation` 5 denied;
   - `run_claim_workflow` 3 successes.
 
-**Custom domain** (after the service exists): ACM certificate for
+**Custom domain `claimadvisor.ai` (Step 9, configured 2026-12-04/05):**
+
+| Item | Configuration |
+|---|---|
+| Domain | `claimadvisor.ai`, registered at Cloudflare (2 years, expires 2028-12-04) |
+| Certificate | ACM public certificate (free, not exportable): `claimadvisor.ai` plus `www.claimadvisor.ai`, DNS-validated, valid to 2027-06-20, auto-renewed while the validation CNAMEs stay in Cloudflare |
+| Load balancer | Express-managed `ecs-express-gateway-alb-fb012244`, HTTPS:443 (`ELBSecurityPolicy-TLS13-1-2-Ext1-PQ-2025-09`). The custom certificate is an **additional SNI certificate**; the Express certificate stays the default |
+| Routing | The Express rule at priority 44990 (forward to the service) now has host values `[cl-15034….ecs.us-east-1.on.aws, claimadvisor.ai, www.claimadvisor.ai]`. Only the condition changed; the forward action was verified unchanged. The original rule is backed up in CloudShell, with an executable rollback |
+| DNS | Cloudflare: apex and `www` CNAME to `ecs-express-gateway-alb-fb012244-612838942.us-east-1.elb.amazonaws.com`, **DNS only**, TTL Auto. Both ACM validation CNAMEs kept |
+| Extra cost | none (ACM, Cloudflare DNS and the SNI certificate are free) |
+
+- **First routing test:** right after the rule change, the custom hosts got the
+  load balancer's default 404 for a few seconds. A retest across all 6
+  load-balancer IPs passed 24 of 24 checks; no rollback was needed.
+- **Public verification** (`aws/evidence/personal/*-domain/`), both domains:
+  - DNS resolves to the load balancer; TLSv1.3; certificate CN and SAN
+    correct;
+  - health 200; `/` → 307 `/console/`; console and assets 200, with the
+    console security headers and API `no-store`;
+  - unauthenticated, forged, expired and wrong-password requests all 401;
+  - alice: `/me` 200, 6 claims, own PDF 200, david's claim 403;
+  - port 80 refused.
+- **Owner browser check:** both domains open the AI Claim Advisor login.
+- **Hardening notes (not applied):** no HSTS header (an application change);
+  no HTTP→HTTPS redirect listener (port 80 is closed instead).
+
+**Custom domain** (procedure reference): ACM certificate for
 `claimadvisor.ai`, validated by a DNS-only CNAME in Cloudflare; the
 certificate is added to the Express load balancer's HTTPS listener;
 `claimadvisor.ai` is added to the service's host-header rule; and an apex
