@@ -452,6 +452,23 @@ Express-managed `claimadvisor/claimadvisor/RollbackAlarm` is untouched.
 | SNS email | a few | 1,000 free | $0 |
 | **Total** | | | **≈ $0.70/month** (stops when the alarms are deleted) |
 
+**Incident drill (Step 11, 2026-12-05, verified).** Full report:
+`docs/incident_drill_report.md`.
+
+- **Outage:** at 03:06:41 UTC the `claimsense-mcp` reserved concurrency was
+  set from 5 to 0. All 91 drill claim reads returned 502.
+- **Detection:** A3 fired after 128 s, A4 after 129 s and A1 after 569 s. A2
+  correctly stayed OK.
+- **Recovery:** a **configuration rollback** to concurrency 5 at 03:16:13 UTC.
+  Functional recovery was verified at 03:16:14 UTC (573 s from the start):
+  claim read 200 and both domains' health 200. A4 returned to OK at 03:22:26
+  UTC (373 s after restoration); A1's and A3's exact recovery times weren't
+  captured. A later check confirmed all five alarms OK.
+- **Not tested:** a container-image rollback.
+- **Cleanup:** the temporary Scheduler group `claimadvisor-drill`, its IAM
+  policy and the role `claimadvisor-drill-scheduler` were deleted. The
+  dashboard, alarms and SNS topic stay.
+
 **Custom domain** (procedure reference): ACM certificate for
 `claimadvisor.ai`, validated by a DNS-only CNAME in Cloudflare; the
 certificate is added to the Express load balancer's HTTPS listener;
