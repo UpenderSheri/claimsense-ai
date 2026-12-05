@@ -289,6 +289,13 @@ Service definition: `aws/ecs/express-service.template.json`. `<ACCOUNT_ID>` is
 filled in only in CloudShell. The image is pinned **by digest** to the gated
 release `93cf175…` (`sha256:a097adf9…`, workflow #17).
 
+**Step 11.5 (2026-12-05):** the template now pins the gated release `cc9aa7f…`
+(`sha256:1b310ba5…`, workflow #31), with quota 100, the admin allowlist, the
+SSM quota parameter and the task role `claimadvisor-ecs-task`. **Production
+still runs `sha256:a097adf9…` until the approved Step 11.5 deployment.** The
+pre-Step-11.5 definition is saved in the owner's CloudShell snapshot for the
+rollback rehearsal.
+
 **Prepared on 2026-12-04, before the service** (owner, CloudShell; all free):
 
 | Resource | Setting (verified in CloudShell) |

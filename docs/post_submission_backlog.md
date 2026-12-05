@@ -143,8 +143,32 @@ This is separate from the limit, which *is* persistent.
   - "unattributed overhead" is app time minus attributed Lambda execution
     (network, Function URL, TLS, session handling, serialisation together).
     It is not an exact network figure.
-- **Decision rule:** no architectural change before the baseline. Candidates,
-  in order:
+- **Baseline (production, 2026-12-05, current image `93cf175…`, owner-run):**
+
+  | Measure | Value |
+  |---|---|
+  | Claim reads | 10 of 10 succeeded; 10 of 10 request ids captured |
+  | First read (client) | 5,049.6 ms |
+  | Next nine reads (client) | mean 279.6 ms; fastest 242.5 ms; slowest 456.2 ms |
+  | All ten (client) | mean 756.6 ms, median 260.3 ms |
+  | FastAPI, our requests only | mean 748.38 ms, median 251.6 ms |
+  | Health check (client) | mean 8 ms |
+  | Lambda, whole window | 60 invocations; execution mean 28.47 ms, median 6.85 ms; 2 cold starts, init mean 4,107.7 ms |
+
+  Caveats:
+  - The 60 invocations are a **window-level** observation. Lambda `REPORT`
+    lines carry no app request id, so they aren't tied to individual claim
+    reads. **About 6 invocations per claim read is an unconfirmed estimate**
+    (60 ÷ 10), not a verified finding; the protocol-level calls behind it
+    aren't confirmed.
+  - Cold starts are the leading **suspected** contributor to the 5-second
+    first read. A request-level correlation isn't established.
+  - With 10 samples, percentiles are indicative.
+  - **Owner decision:** no caching, provisioned concurrency or other
+    architectural change before submission. The loading indicator and the
+    instrumentation stay. The "after" run uses the same script, and the new
+    image's `mcp_timing` lines add the per-step breakdown.
+- **Decision rule (after submission):** candidates, in order:
   1. connection reuse across requests;
   2. session reuse;
   3. caching.
@@ -165,6 +189,21 @@ This is separate from the limit, which *is* persistent.
   makes no AWS calls, and the role can only read and write one non-secret
   parameter. It's recorded as a known difference.
 - **The SSM parameter** stays and is unused by the old image.
+
+**Release:** run #31 (`cc9aa7f`), image
+`sha256:1b310ba5de83504cbaf6b0db354057e14e394f1c472ee10800b2a9c5023ccb25`,
+accepted by the owner with the limitations recorded in
+`docs/live_evaluation_runs.md`. The template now pins this digest. Production
+keeps running `sha256:a097adf9…` until step 3.
+
+**ECR scan rule (owner-approved, checked in the pre-flight):**
+- **0 critical** findings.
+- **No new high findings** compared with the deployed image `a097adf9…`.
+- An existing high finding is accepted only after confirming that the CVE,
+  the affected package and the fix availability match the deployed image's.
+  Each accepted one is documented with its remediation status.
+- **Stop** if the scan is incomplete or unavailable, or if it introduces any
+  new critical or high finding.
 
 **Sequence** (CloudShell, each step after approval):
 

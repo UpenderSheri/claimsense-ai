@@ -6,11 +6,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = json.loads((ROOT / "aws" / "ecs" / "express-service.template.json").read_text(encoding="utf-8"))
-RELEASE_DIGEST = "sha256:a097adf9deb1893b4ebce6ceaf1342d17faed965665922f9d6ee13d03ba17038"   # workflow #17
+RELEASE_DIGEST = "sha256:1b310ba5de83504cbaf6b0db354057e14e394f1c472ee10800b2a9c5023ccb25"   # workflow #31, image built from cc9aa7f
+PREVIOUS_RELEASE_DIGEST = "sha256:a097adf9deb1893b4ebce6ceaf1342d17faed965665922f9d6ee13d03ba17038"   # workflow #17 (93cf175): the rollback target
 
 
 def test_image_is_the_gated_release_pinned_by_digest():
     image = SPEC["primaryContainer"]["image"]
+    assert PREVIOUS_RELEASE_DIGEST not in image
     assert image.endswith(f"/claimsense/agents@{RELEASE_DIGEST}") and ":" not in image.split("@")[0].split("/")[-1]
 
 

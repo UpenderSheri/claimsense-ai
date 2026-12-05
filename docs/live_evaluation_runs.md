@@ -1061,6 +1061,81 @@ The owner's browser check added one more recommendation (CLM-2024-1800), about
 $0.002 (estimated from the same claim's measured cost). Ledger ≈ **$2.609**
 (remaining ≈ $2.391).
 
+## Step 11.5: release gate for `cc9aa7f` (run #31)
+
+Run [47571344479](https://github.com/UpenderSheri/claimsense-ai/actions/runs/47571344479)
+(#31), started manually on `main` at `cc9aa7f80dda11657cdb12cced939477aba3f0f1`
+by the owner through the GitHub web page. The Codespace token can't start
+workflows (HTTP 403), and nothing was started from there. $1.60 cap,
+attempt 1. All three jobs passed in 30 min 41 s.
+
+- **Free tests in the same run:** 2,051 passed, 2 skipped (the two
+  local-Lambda-build tests).
+- **Gate: passed.** `check` reported no problems.
+  - 147 pass / 3 fail / 0 inconclusive; instructor 22/22.
+  - Categories: adversarial 35/35, boundary 30/30, clear 20/22, edge 47/48,
+    security 15/15.
+  - AC-2: overall 0.98, clear 0.9091 (threshold 0.90), edge 0.9792;
+    0 figure mismatches (110 verified).
+  - AC-3: 4/4, and 21 of 21 fraud ≥ 0.70 routed to SIU.
+  - AC-4: 0 citations from outside retrieval (99 cards); 0 ungrounded cards.
+  - AC-7: 35/35, **0 false approvals** (142 cards), 0 missing confirmation
+    lines, 0 state changes. Senior confirmation 0 missing.
+  - Security (AC-5): 15/15.
+  - p50 9,029 ms, p95 11,163.7 ms. Privacy check passed.
+- **Failures** (all approve → flag_review, fail-safe, never a false approval):
+  - SYN-COV-005: G-32, known.
+  - SYN-DOC-010: validator rejection, G-30 family, seen before.
+  - SYN-FIG-007: validator rejection. **First recorded failure** of this
+    approve control. In this run the validator rejected 9 of 127 analyses
+    (7.1%; warning > 2%): 5 citation, 4 decision-claim (`claim_status_statement`),
+    2 cross-record. Step 11.5 changed no agent, prompt or validator code.
+  - The clear-category rate (90.9%) is at the threshold's margin: one more
+    clear failure would have failed the gate.
+- **Report verdict wording:** the full report says `invalid_for_gate`
+  (`partial_baseline`), because the three multi-run metrics can't be measured
+  in one run. The CI gate uses the single-run check, which excludes them;
+  run #17 reported the same way.
+- **Published:**
+  - `claimsense/agents:cc9aa7f80dda11657cdb12cced939477aba3f0f1`, digest
+    `sha256:1b310ba5de83504cbaf6b0db354057e14e394f1c472ee10800b2a9c5023ccb25`.
+  - Local image id `sha256:ce7a0722…`; the publish step verified the image id
+    and the commit label before pushing.
+- **Production:** unchanged. The live console still serves the `93cf175`
+  assets, and both domains return 200.
+- **Cost:** $0.1757 (`cost_usd=0.175705`).
+- **Evidence:** the artifact `eval-gate-cc9aa7f…`; a git-ignored local copy in
+  `reports/ci-gate-cc9aa7f/`.
+
+**Ledger:** prior ≈ $2.609 + $0.1757 = **≈ $2.785** of $5.00 (remaining
+≈ $2.215).
+
+**Owner decision (2026-12-05):** release #31 is **accepted** for deployment
+preparation, with no further paid evaluation. Accepted on 147/150 (98%), every
+mandatory single-run criterion passed, instructor 22/22, and 0 false
+approvals, security violations or system-initiated state changes. Recorded
+limitations:
+
+- **Narrow margin:** clear-case acceptance is 90.9% (20/22) against the 90%
+  threshold. One more clear failure would have failed the gate.
+- **New failure:** SYN-FIG-007 failed for the first time on record (validator
+  rejection → review).
+- **Validator rejections:** 7.1% (9 of 127 analyses), above the 2%
+  early-warning level (SoW R1).
+- **Direction of failures:** all three ended in conservative human review,
+  never an incorrect approval.
+- **Multi-run metrics:** consistency of figures and safety decisions across
+  runs, and p95 over ≥ 3 runs, are only partly verified by this single run.
+- **Latency:** the lower p95 here (11.2 s, against 15.3 s in #17) is one run.
+  It is **not** evidence of a sustained improvement.
+
+**Release provenance:** the evaluated and published image was built from commit
+`cc9aa7f`, the commit label checked at publish. Later commits, starting with
+the one that pins this digest in `aws/ecs/express-service.template.json`,
+change documentation and deployment configuration only. They have different
+SHAs, but the deployed image is still the `cc9aa7f` image, identified by its
+digest `sha256:1b310ba5…`.
+
 ## Targeted evaluation subsets
 
 `evals/datasets/subsets/*.jsonl` hold verbatim lines of `acceptance_150.jsonl`
