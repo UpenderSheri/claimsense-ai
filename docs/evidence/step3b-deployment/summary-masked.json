@@ -1,0 +1,29 @@
+{
+  "release_commit": "cc9aa7f80dda11657cdb12cced939477aba3f0f1",
+  "running_image_digest": "sha256:1b310ba5de83504cbaf6b0db354057e14e394f1c472ee10800b2a9c5023ccb25",
+  "service_status": "ACTIVE",
+  "running_tasks": 1,
+  "deployment": "PRIMARY/COMPLETED",
+  "quota_parameter_value": 100,
+  "task_role": "claimadvisor-ecs-task",
+  "alarms": {
+    "claimadvisor-A1-error-rate": "OK",
+    "claimadvisor-A2-no-healthy-target": "OK",
+    "claimadvisor-A3-mcp-lambda-errors": "OK",
+    "claimadvisor-A4-workflow-errors": "OK",
+    "claimadvisor/claimadvisor/RollbackAlarm": "OK"
+  },
+  "bob_admin_http": 200,
+  "alice_admin_http": 403,
+  "alice_claim_read_http": 200,
+  "console_asset_version": "c3499d58ba30",
+  "settings_error_events_returned": 0,
+  "additional_review": [
+    "Review Bob quota response for effective limit and status",
+    "Review Alice /me response for absence of usage fields",
+    "Manually verify admin screen and claim-loading spinner"
+  ],
+  "rollback_executed": false,
+  "rollforward_executed": false,
+  "problems": []
+}

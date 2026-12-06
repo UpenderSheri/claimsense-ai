@@ -296,6 +296,22 @@ still runs `sha256:a097adf9…` until the approved Step 11.5 deployment.** The
 pre-Step-11.5 definition is saved in the owner's CloudShell snapshot for the
 rollback rehearsal.
 
+**Step 11.5 deployment record (2026-12-05/06, owner, CloudShell):**
+
+| Step | Result |
+|---|---|
+| 0 Snapshot and baseline | Pre-11.5 configuration saved (14 files, checksummed); claim-loading baseline measured |
+| 1 SSM parameter, task role | `/claimsense/app/daily-recommendation-quota` (String, Standard, 100); role `claimadvisor-ecs-task` with a permissions boundary and one inline policy (GetParameter/PutParameter on that parameter only); 8 of 8 IAM simulations as expected |
+| 2 Gated release | CI run #31, `cc9aa7f`: 147/150, 0 false approvals, $0.1757; image `sha256:1b310ba5…` |
+| 3a Pre-flight | Passed. ECR scan: 0 critical; 4 HIGH `util-linux` CVEs identical to the previous image (accepted exception, see `docs/known_limitations.md`) |
+| 3b Deployment | `1b310ba5…` live (deployment 584 s), Administration screen verified; quota changed 100 → 90 in the UI, confirmed in SSM |
+| 3c **Image rollback** | To `a097adf9…`: deployment 599.2 s, functional recovery 617.9 s excluding password entry; original quota 25; SSM kept 90 |
+| 3d Roll-forward | To `1b310ba5…`: deployment 624 s; the app read the persisted 90, not its default 100; authenticated checks passed in a separate verification (the 3d session disconnected) |
+| Final | Quota restored to 100 in the UI and confirmed in SSM; all five alarms OK; Lambda concurrency 5 |
+
+**Production now runs `sha256:1b310ba5…` (release `cc9aa7f`).** Details:
+`docs/incident_drill_report.md` (addendum) and `docs/performance_report.md`.
+
 **Prepared on 2026-12-04, before the service** (owner, CloudShell; all free):
 
 | Resource | Setting (verified in CloudShell) |

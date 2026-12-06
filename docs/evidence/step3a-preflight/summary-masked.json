@@ -1,0 +1,43 @@
+{
+  "account": "****3109",
+  "region": "us-east-1",
+  "release_commit": "cc9aa7f80dda11657cdb12cced939477aba3f0f1",
+  "old_digest": "sha256:a097adf9deb1893b4ebce6ceaf1342d17faed965665922f9d6ee13d03ba17038",
+  "new_digest": "sha256:1b310ba5de83504cbaf6b0db354057e14e394f1c472ee10800b2a9c5023ccb25",
+  "production_unchanged": true,
+  "checks_passed": [
+    "Account ****3109 confirmed",
+    "Region us-east-1",
+    "Original snapshot: 14 files, checksums verified",
+    "Step 1 evidence and checksums verified",
+    "ECS ACTIVE, one running task, PRIMARY/COMPLETED",
+    "Original running image digest verified",
+    "Original task definition matches snapshot",
+    "New evaluated image exists in ECR",
+    "Original rollback image exists in ECR",
+    "Release tag matches approved digest",
+    "No CRITICAL findings in new image",
+    "No new HIGH CVE/package/version combinations",
+    "SSM quota = 100, Standard String",
+    "IAM role, trust, inline policy and boundary verified",
+    "claimadvisor.ai: HTTP 200, TLS verified",
+    "www.claimadvisor.ai: HTTP 200, TLS verified",
+    "All five CloudWatch alarms OK",
+    "Lambda concurrency = 5",
+    "Original listener certificates preserved",
+    "Three-host routing rule verified",
+    "Traffic-serving target groups healthy",
+    "A2 monitoring dimensions unchanged",
+    "Only approved candidate changes detected",
+    "Installed AWS CLI supports required parameters",
+    "All three candidate requests passed local validation"
+  ],
+  "warnings_requiring_review": [
+    "Existing HIGH findings require manual remediation availability review before deployment approval",
+    "Original task has no task role. Rollback may retain the new narrowly scoped task role. This requires verification during the rollback rehearsal.",
+    "Deployment candidates require review against the full Express service configuration before execution. Local schema validation is not a live deployment test."
+  ],
+  "problems": [],
+  "deployment_executed": false,
+  "paid_evaluation_triggered": false
+}

@@ -1,0 +1,41 @@
+# AI Claim Advisor (ClaimSense) local stack: SoW D2, "runnable with one docker compose up".
+# The same image as CI and production (Dockerfile): the FastAPI runtime with the four-agent pipeline.
+# The MCP server runs inside the container over stdio (local MCP, ADR-018): no AWS access is needed
+# and nothing here reaches the production Lambda, SSM or any other AWS service.
+#
+# Only the variables named below enter the container. The rest of .env (for example per-target JWT
+# secrets shared with the deployed Lambda) is NOT passed. Nothing secret is stored in this file or
+# built into the image (.dockerignore excludes .env and secrets/).
+#
+# Before the first `docker compose up --build`:
+#   1. .env with CLAIMSENSE_JWT_SECRET (the generic local secret, README "Two kinds of JWT secret")
+#      and OPENAI_API_KEY (only needed to generate recommendations)
+#   2. secrets/demo_credentials.json            (python scripts/create_demo_credentials.py)
+#   3. chroma_db/ retrieval index                (python retrieval/ingest.py; uses OpenAI embeddings)
+name: claimadvisor
+
+services:
+  api:
+    build:
+      context: .
+      args:
+        SOURCE_COMMIT: ${SOURCE_COMMIT:-local}
+    image: claimadvisor-local
+    ports:
+      - "127.0.0.1:8000:8000"          # local only; console at http://127.0.0.1:8000/
+    environment:
+      CLAIMSENSE_JWT_SECRET: ${CLAIMSENSE_JWT_SECRET:?set CLAIMSENSE_JWT_SECRET in .env (see README)}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      CLAIMSENSE_MCP_URL: ""                        # empty = local MCP over stdio, never the AWS Lambda
+      CLAIMSENSE_QUOTA_PARAMETER: ""                # empty = in-memory quota setting, never the SSM parameter
+      CLAIMSENSE_DAILY_RECOMMENDATION_QUOTA: "100"
+      CLAIMSENSE_ADMIN_USERS: bob
+      CLAIMSENSE_CREDENTIALS_FILE: /app/secrets/demo_credentials.json
+    volumes:
+      - ./secrets:/app/secrets:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped

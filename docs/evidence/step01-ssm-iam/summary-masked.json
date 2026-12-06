@@ -1,0 +1,40 @@
+{
+  "parameter": "/claimsense/app/daily-recommendation-quota",
+  "value": "100",
+  "tier": "Standard",
+  "role": "claimadvisor-ecs-task",
+  "permissions_boundary": "claimadvisor-ecs-task-boundary",
+  "inline_policy": "claimadvisor-quota-parameter",
+  "simulation": {
+    "GetParameter quota": "allowed",
+    "PutParameter quota": "allowed",
+    "DeleteParameter quota": "implicitDeny",
+    "GetParameter OpenAI key": "implicitDeny",
+    "PutParameter OpenAI key": "implicitDeny",
+    "GetParameters quota": "implicitDeny",
+    "S3 access": "implicitDeny",
+    "PassRole": "implicitDeny"
+  },
+  "production_unchanged": true,
+  "production": {
+    "service_status": "ACTIVE",
+    "running_tasks": 1,
+    "task_definition": "claimadvisor-claimadvisor:1",
+    "task_id": "c0ebefa99aee448eb5cad4f7afded772",
+    "image_digest": "sha256:a097adf9deb1893b4ebce6ceaf1342d17faed965665922f9d6ee13d03ba17038",
+    "deployment": "PRIMARY/COMPLETED",
+    "lambda_concurrency": 5,
+    "domain_health": {
+      "claimadvisor.ai": 200,
+      "www.claimadvisor.ai": 200
+    },
+    "alarms": {
+      "claimadvisor-A1-error-rate": "OK",
+      "claimadvisor-A2-no-healthy-target": "OK",
+      "claimadvisor-A3-mcp-lambda-errors": "OK",
+      "claimadvisor-A4-workflow-errors": "OK",
+      "claimadvisor/claimadvisor/RollbackAlarm": "OK"
+    }
+  },
+  "problems": []
+}

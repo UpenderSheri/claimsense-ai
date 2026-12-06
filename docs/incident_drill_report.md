@@ -94,3 +94,137 @@ Lambda throttles and `WorkflowError` widgets).
   timeline.
 - **Removed after the drill:** the Scheduler group `claimadvisor-drill`, its
   IAM policy and the role `claimadvisor-drill-scheduler`.
+
+---
+
+# Addendum: container image rollback and roll-forward (Step 11.5, 2026-12-05/06)
+
+**Purpose.** The drill above showed a *configuration* rollback. The SoW
+architecture says the gated container image is "what gets rolled back", so a
+**container-image rollback** was rehearsed separately on the live service,
+then rolled forward to the final release.
+**Images:**
+- **Final release:** `sha256:1b310ba5…`, CI gate run #31, built from commit
+  `cc9aa7f`.
+- **Previous gated release:** `sha256:a097adf9…`, run #17, commit `93cf175`.
+
+## Sequence
+
+| Step | Change | Result |
+|---|---|---|
+| Deployment (3b) | `a097adf9…` → `1b310ba5…`, with the Step 11.5 settings and the task role `claimadvisor-ecs-task` | Completed in **584 s** (evidence timeline). Verified. bob's Administration screen worked; alice got 403 on the admin endpoint and saw no usage. bob changed the quota 100 → 90 in the UI, confirmed independently in SSM |
+| **Rollback (3c)** | `1b310ba5…` → `a097adf9…`, re-applying the saved pre-Step-11.5 container configuration (image, environment, secrets, command) | **Exit 0, verified.** Details below |
+| Roll-forward (3d) | `a097adf9…` → `1b310ba5…`, the configuration verified in 3b | Deployment completed. Authenticated checks passed in a separate read-only verification (see "Evidence limitations") |
+| Restore | quota 90 → 100 in bob's Administration screen | Confirmed independently in SSM |
+
+## Rollback results (3c)
+
+Timed from the update request:
+
+| Measure | Seconds |
+|---|---|
+| Deployment completed (new ECS service deployment SUCCESSFUL) | **599.2** |
+| Service recovery (configuration, routing, both domains, TLS, previous console) | **612.2** |
+| Authenticated functional recovery | **634.8** |
+| Functional recovery, excluding operator password entry | **617.9** |
+
+Rollback report values (Step 3c evidence, `report-masked.json`):
+- exit status `0`, verdict **ROLLED BACK AND VERIFIED**;
+- running image digest
+  `sha256:a097adf9deb1893b4ebce6ceaf1342d17faed965665922f9d6ee13d03ba17038`;
+- task role retained `True` (`claimadvisor-ecs-task`);
+- persistent SSM quota `90`.
+
+Verified after the rollback:
+- **Image:** `a097adf9…`, in both the active task definition and the running
+  task.
+- **Configuration:** the container configuration equals the pre-Step-11.5
+  snapshot. The only difference is the **retained task role** (see
+  "Evidence limitations").
+- **Application:** quota back to the original **25** (old application `/me`).
+  alice: her own claim 200, another adjuster's claim 403. The old application
+  has no administration endpoint.
+- **Routing and certificates:**
+  - the listener certificates and three-host routing rule are unchanged;
+  - target groups and health checks are unchanged, and the target group
+    serving traffic is healthy;
+  - A2's configuration equals the snapshot.
+- **SSM:** the quota parameter **stayed 90**. The previous image doesn't read
+  it.
+- **Monitoring:** Lambda concurrency 5; all five CloudWatch alarms OK.
+- **Evidence:** checksums verified.
+
+## Roll-forward results (3d)
+
+- **Deployment:** completed in **624 s** (ECS service deployment SUCCESSFUL on
+  `1b310ba5…`).
+- **Persisted setting:** the final application read the stored quota of
+  **90** from SSM rather than its deployment default of 100, which proves the
+  administrator's setting survives redeployments. The quota was then restored
+  to 100 through bob's UI and confirmed in SSM.
+- **Authorization after roll-forward:** alice's own claim 200, another
+  adjuster's claim 403, the admin endpoint 403; bob's admin endpoint 200.
+- **Monitoring:** all five CloudWatch alarms OK.
+
+## Evidence limitations (stated as found)
+
+- **Roll-forward timing:** CloudShell disconnected **before the roll-forward
+  script's authenticated checks**. Those checks passed afterwards in a
+  separate read-only verification
+  (`claimadvisor-recovery3d-20261206T004213092424Z`). **The exact
+  authenticated recovery time for the roll-forward is therefore not
+  available.** Only the 624 s deployment time is measured.
+- **Console label in the roll-forward runs:** the roll-forward run and the
+  recovery verification log their console check as "previous console
+  version verified". The wording was reused from the rollback script, so
+  these runs don't show which console version was served.
+  - The 3b deployment did verify the new console (`c3499d58ba30`).
+  - A separate **current-state** check on 2026-12-06 at 14:37 UTC (public
+    HTTPS) found both domains serving the final release's console
+    (`app.js?v=c3499d58ba30`, health 200). That's today's state, not a
+    measurement of the roll-forward.
+- **Evidence checksums:** the rollback evidence and the separate recovery
+  verification passed their checksums. The roll-forward run ended at the
+  disconnect, so its own final report and checksum step aren't claimed.
+- **Task role on rollback, the known infrastructure difference:** the
+  rollback evidence records the task role as **retained**:
+  `task_role_retained: True`, `task_role: claimadvisor-ecs-task`. An Express
+  update can't remove a task role by leaving it out, so the rolled-back
+  service kept it.
+  - This is the **one known difference** from the pre-Step-11.5
+    configuration, which had no task role.
+  - It's accepted as harmless: the previous image makes no AWS calls, and the
+    role can only read or write the one non-secret quota parameter (permissions
+    boundary plus one inline policy).
+  - The rollback check accepted only this exact role; any other role would
+    have failed it.
+- **Where the evidence lives:** the owner's CloudShell. Sanitised copies are
+  added to the repository only after review (`docs/evidence/`).
+
+## What the two exercises show together (AC-8)
+
+| AC-8 element | Evidence |
+|---|---|
+| Error shown on the dashboard | Step 11 drill: 5XX, error rate, Lambda throttles and `WorkflowError` on the `claimadvisor` dashboard; alarms A3 (128 s), A4 (129 s) and A1 (569 s) |
+| Rollback completed | Step 11 configuration rollback (verified at 573 s), and the Step 11.5 **container-image rollback** (verified, 599.2 s deployment, 617.9 s functional recovery excluding password entry) |
+| Report filed | This report and addendum |
+
+The image rollback was a planned rehearsal. It wasn't the response to the
+drilled Lambda fault, which was resolved by the configuration rollback. Both
+were exercised on the live service on the same day.
+
+## Additional lessons
+
+1. **An image rollback restores the configuration only if you send it.** An
+   Express update keeps what you don't send. So the rollback re-applied the
+   complete saved container configuration and checked it against the snapshot.
+2. **Settings outlive images.** The SSM-backed quota persisted through
+   rollback and roll-forward, and the old image simply ignored it. Settings
+   should stay backward compatible with the previous release.
+3. **Deployments take about 10 minutes on Express** (599–624 s here), so
+   recovery-time targets must allow for this. The configuration rollback was
+   faster (573 s, including detection).
+4. **Long operator sessions are fragile.** CloudShell disconnected twice
+   (Step 11 alarm monitoring and the 3d authenticated checks). Scripts should
+   record each verified milestone as it happens, and a read-only verification
+   script should be ready.

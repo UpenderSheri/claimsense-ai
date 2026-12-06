@@ -1,10 +1,13 @@
 # Step 11.5: application improvements (implementation plan and status)
 
-**Status:** implemented **locally** (items 1–4 and the item 5 instrumentation);
-the full offline suite passes. **Not done yet, each needing the owner's
-approval:** the AWS changes (SSM parameter, task role), the paid gated CI
-release, the production deployment and the image-rollback rehearsal. Step 12
-(final submission) follows.
+**Status: complete and deployed (2026-12-06).** Items 1–4 and the item 5
+instrumentation are live in release `cc9aa7f` (image `sha256:1b310ba5…`,
+CI gate run #31). The image-rollback rehearsal and roll-forward were done,
+and the application code is now frozen. Records:
+- `aws/DEPLOYMENT.md` (Step 11.5 deployment record);
+- `docs/incident_drill_report.md` (addendum);
+- `docs/performance_report.md`;
+- `docs/known_limitations.md`.
 **Audience:** the project owner and reviewers.
 
 ## 1. Recommendation quota
@@ -205,6 +208,22 @@ keeps running `sha256:a097adf9…` until step 3.
 - **Stop** if the scan is incomplete or unavailable, or if it introduces any
   new critical or high finding.
 
+**Step 3a pre-flight (owner, CloudShell, 2026-12-05, evidence
+`~/claimadvisor-step3a-20261205T222405Z`): passed, exit 0.** The proposed
+configuration differs from the live one in exactly the six approved changes.
+
+**Accepted security exception (temporary, capstone):**
+- **Findings:** 0 critical. Four HIGH findings, identical in the deployed
+  image (`a097adf9…`) and the new image (`1b310ba5…`): CVE-2026-78408,
+  CVE-2026-78409, CVE-2026-78410 and CVE-2026-76642.
+- **Package:** all four are in `util-linux` 2.41.5-0+deb13u1 (Debian 13
+  "trixie" base image).
+- **Remediation status:** no stable Debian 13 fix had been identified as of
+  2026-12-05; the owner checked the references. Accepted by the owner as a
+  documented exception, because the release introduces no new critical or high
+  finding.
+- **Tracking:** in "Later" below, until Debian publishes fixes.
+
 **Sequence** (CloudShell, each step after approval):
 
 | # | Action | Verify after it |
@@ -236,6 +255,11 @@ keeps running `sha256:a097adf9…` until step 3.
 - The paid gate is about $0.17 of OpenAI.
 
 ## Later (not in this release)
+
+**Security:** rebuild on the patched Debian 13 base once fixes for
+CVE-2026-78408, -78409, -78410 and -76642 (`util-linux`) are published.
+That means a new gated release with the `apt-get upgrade` layer, then a
+redeploy by digest. Check the Debian security tracker weekly until then.
 
 Guest accounts (`docs/guest_access_design.md`), Lightsail
 (`docs/hosting_strategy.md`), HSTS and an HTTP→HTTPS redirect, Node 24 GitHub

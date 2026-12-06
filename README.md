@@ -214,6 +214,23 @@ personal AWS target settings, host bytecode and macOS metadata are excluded by
 "Two kinds of JWT secret" above), passed at run time. Its default command is
 the FastAPI runtime (`uvicorn api.main:app` on port 8000). The build applies Debian security updates to the OS layer (`apt-get upgrade`); Python and its pinned packages are unchanged.
 
+**One command (SoW D2): `docker compose up --build`.** [`compose.yaml`](compose.yaml) runs the same
+image, with the MCP server inside the container over stdio, so no AWS access is needed. The console is
+at `http://127.0.0.1:8000/`.
+- **What enters the container:** only the named variables. `.env` must define the generic
+  `CLAIMSENSE_JWT_SECRET` (a per-target secret such as `CLAIMSENSE_JWT_SECRET_PERSONAL` is **not**
+  passed in) and, for recommendations only, `OPENAI_API_KEY`.
+- **Also needed:** `secrets/demo_credentials.json` (from `scripts/create_demo_credentials.py`) and the
+  `chroma_db/` index (from `retrieval/ingest.py`).
+- **Local settings:** the quota setting is kept in memory, never in SSM; `bob` is the local
+  administrator.
+
+Verified on 2026-12-06 (local build, temporary credentials, no OpenAI key, no recommendations):
+health 200; sign-in; claim read 200 through the local MCP server (`mcp_timing` transport `stdio`,
+3 `mcp_call` audit records in the container); another adjuster's claim 403; the retrieval index has
+12 clauses inside the container; no AWS or production variables in the container; no `.env` or
+`secrets/` in the image. Then `docker compose down`.
+
 ```bash
 docker build --build-arg SOURCE_COMMIT=$(git rev-parse HEAD) -t claimsense-ai .
 
@@ -229,9 +246,18 @@ docker run --rm -e CLAIMSENSE_JWT_SECRET -e CLAIMSENSE_ACCESS_TOKEN claimsense-a
 ## Live deployment
 
 **https://claimadvisor.ai**: AI Claim Advisor on Amazon ECS Express Mode (the gated release image
-`93cf175…`, pinned by digest), with the MCP server on AWS Lambda. Evaluator accounts as in
-[docs/demo_guide.md](docs/demo_guide.md); passwords are provided separately. Deployment record:
-[aws/DEPLOYMENT.md](aws/DEPLOYMENT.md).
+built from `cc9aa7f`, CI gate run #31, pinned by digest `sha256:1b310ba5…`), with the MCP server on
+AWS Lambda. Evaluator accounts as in [docs/demo_guide.md](docs/demo_guide.md); passwords are
+provided separately. Deployment record: [aws/DEPLOYMENT.md](aws/DEPLOYMENT.md).
+
+Final submission documents:
+- [requirements traceability](docs/requirements_traceability_matrix.md);
+- [known limitations and accepted risks](docs/known_limitations.md);
+- [operational runbook (D8)](docs/runbook.md);
+- [incident drill and image-rollback report (D7, AC-8)](docs/incident_drill_report.md);
+- [W5 risk register](docs/risk_register_w5.md) and [pricing actuals (D1)](docs/pricing_memo_actuals.md);
+- [evaluation runs](docs/live_evaluation_runs.md);
+- [performance report](docs/performance_report.md).
 
 ## Evaluator console (ADR-033)
 

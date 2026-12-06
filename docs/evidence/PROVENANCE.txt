@@ -1,0 +1,10 @@
+AI Claim Advisor - Evidence Bundle
+
+Original evidence files were not modified.
+Sensitive raw configurations are excluded.
+Automated screening does not replace manual review.
+
+original-checksum-verified: Verified against the original SHA256SUMS created when the step completed.
+recovery-checksum-verified: Verified against SHA256SUMS created by the separate recovery verification session.
+interrupted-session: Original roll-forward session was interrupted. Checksum generated during packaging, not at deployment completion.
+standalone-packaging-checksum: No original source checksum available. Checksum generated during packaging.

@@ -1,0 +1,34 @@
+2026-12-06T00:42:13+00:00 === STEP 3d RECOVERY VERIFICATION ===
+2026-12-06T00:42:14+00:00 PASS: AWS account verified
+2026-12-06T00:42:14+00:00 PASS: Original deployment evidence checksums OK
+2026-12-06T00:42:20+00:00 PASS: Final image running, ACTIVE, 1/1
+2026-12-06T00:42:20+00:00 PASS: Live configuration matches roll-forward evidence
+2026-12-06T00:42:21+00:00 PASS: Roll-forward deployment SUCCESSFUL
+2026-12-06T00:42:26+00:00 PASS: Narrowly scoped task role permissions verified
+2026-12-06T00:42:30+00:00 Target group ecs-gateway-tg-7590997c05c317513: weight=100, healthy=1
+2026-12-06T00:42:31+00:00 Target group ecs-gateway-tg-c68a72ebe5f0904bc: weight=0, healthy=0
+2026-12-06T00:42:32+00:00 PASS: Certificates, routing and monitoring verified
+2026-12-06T00:42:32+00:00 PASS: claimadvisor.ai: health HTTP 200, TLS verified
+2026-12-06T00:42:32+00:00 PASS: www.claimadvisor.ai: health HTTP 200, TLS verified
+2026-12-06T00:42:32+00:00 PASS: cl-15034cffb6f84086be8b6276bba015b5.ecs.us-east-1.on.aws: health HTTP 200, TLS verified
+2026-12-06T00:42:32+00:00 PASS: claimadvisor.ai: previous console version verified
+2026-12-06T00:42:32+00:00 PASS: www.claimadvisor.ai: previous console version verified
+2026-12-06T00:42:33+00:00 PASS: Persistent SSM quota = 90
+2026-12-06T00:42:33+00:00 === ALICE SECURITY VERIFICATION ===
+2026-12-06T00:43:23+00:00 PASS: alice login HTTP 200
+2026-12-06T00:43:23+00:00 PASS: Alice authorized claim list verified
+2026-12-06T00:43:28+00:00 PASS: Alice authorized claim HTTP 200
+2026-12-06T00:43:28+00:00 PASS: Alice unauthorized claim HTTP 403
+2026-12-06T00:43:28+00:00 PASS: Alice usage information hidden
+2026-12-06T00:43:28+00:00 PASS: Alice administration HTTP 403
+2026-12-06T00:43:28+00:00 === BOB PERSISTENT QUOTA VERIFICATION ===
+2026-12-06T00:43:41+00:00 PASS: bob login HTTP 200
+2026-12-06T00:43:42+00:00 PASS: PERSISTED QUOTA IN FORCE: 90
+2026-12-06T00:43:42+00:00 PASS: Deployment default 100 overridden by persisted quota 90
+2026-12-06T00:43:42+00:00 PASS: Bob administrator quota = 90
+2026-12-06T00:43:42+00:00 === FINAL INFRASTRUCTURE CHECKS ===
+2026-12-06T00:43:42+00:00 PASS: Persistent SSM quota still 90
+2026-12-06T00:43:43+00:00 PASS: Lambda concurrency = 5
+2026-12-06T00:43:44+00:00 PASS: All five alarms OK
+2026-12-06T00:43:46+00:00 PASS: No settings_error events returned
+2026-12-06T00:43:47+00:00 PASS: MCP timing instrumentation: 1 events

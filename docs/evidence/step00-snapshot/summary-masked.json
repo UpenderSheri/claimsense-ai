@@ -1,0 +1,40 @@
+{
+  "service_status": "ACTIVE",
+  "desired_tasks": 1,
+  "running_tasks": 1,
+  "task_definition": "claimadvisor-claimadvisor:1",
+  "running_image_digest": [
+    "sha256:a097adf9deb1893b4ebce6ceaf1342d17faed965665922f9d6ee13d03ba17038"
+  ],
+  "expected_digest_verified": true,
+  "cpu": "512",
+  "memory": "1024",
+  "existing_daily_quota": "25",
+  "environment_names": [
+    "CLAIMSENSE_ACCESS_AUDIT_SINK",
+    "CLAIMSENSE_CREDENTIALS_FILE",
+    "CLAIMSENSE_DAILY_RECOMMENDATION_QUOTA",
+    "CLAIMSENSE_MCP_URL"
+  ],
+  "secret_names": [
+    "CLAIMSENSE_CREDENTIALS_JSON",
+    "CLAIMSENSE_JWT_SECRET",
+    "OPENAI_API_KEY"
+  ],
+  "execution_role": "claimadvisor-ecs-task-execution",
+  "task_role": "none",
+  "listener_certificates": 2,
+  "three_host_rule_verified": true,
+  "healthy_targets": 1,
+  "alarms": {
+    "claimadvisor-A1-error-rate": "OK",
+    "claimadvisor-A2-no-healthy-target": "OK",
+    "claimadvisor-A3-mcp-lambda-errors": "OK",
+    "claimadvisor-A4-workflow-errors": "OK",
+    "claimadvisor/claimadvisor/RollbackAlarm": "OK"
+  },
+  "lambda_concurrency": 5,
+  "new_ssm_parameter_exists": false,
+  "new_iam_role_exists": "no",
+  "problems": []
+}

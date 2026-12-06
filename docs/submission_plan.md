@@ -1,7 +1,8 @@
 # Step 12: final submission plan
 
-**Status:** planning only. Step 12 follows the incident drill (Step 11) and
-the enhancements (Step 11.5, `docs/post_submission_backlog.md`).
+**Status:** Steps 11 and 11.5 are complete. The application code is frozen at
+release `cc9aa7f` (image `sha256:1b310ba5…`, live at https://claimadvisor.ai).
+Step 12 is in preparation; the remaining items are listed at the end.
 **Audience:** the project owner preparing the capstone submission.
 
 ## Deliverables
@@ -15,12 +16,22 @@ the enhancements (Step 11.5, `docs/post_submission_backlog.md`).
    3. Safety and security: JWT plus two-layer RBAC, MCP authorization and
       audit, PDF restrictions, the mandatory confirmation line, quotas,
       secrets in SSM, no false approvals.
-   4. Evidence: the 150-case evaluation (gate passed, 149/150, 0 false
-      approvals, p95 15.3 s); CI/CD gate; ECR scan (critical 10 → 0); live
-      verification.
-   5. Operations: CloudWatch dashboard and alarms, incident drill and
-      recovery, runbook, costs (hosting ≈ $1.6/day; evaluation ledger
-      ≈ $2.61 of $5).
+   4. Evidence:
+      - the final 3 × 150 series passed (combined p95 16.1 s, 0 false
+        approvals);
+      - CI gate run #31 on the released code: 147/150, instructor 22/22,
+        0 false approvals;
+      - ECR scan: 0 critical; 4 accepted, unchanged util-linux HIGHs;
+      - live AC-5/AC-6 verification.
+
+      State the limitations too: clear 90.9% (narrow margin) and
+      validator rejections 7.1%.
+   5. Operations:
+      - CloudWatch dashboard and alarms;
+      - incident drill (recovery 573 s);
+      - image rollback rehearsal (about 10 min) and roll-forward;
+      - the persistent admin quota setting;
+      - costs: hosting ≈ $1.6/day; evaluation ledger ≈ $2.79 of $5.
    6. *(optional)* Limitations (G-30, G-31, G-32) and next steps (enhancement
       backlog, Lightsail move, guest access).
 2. **Recorded live demo: at most about 10 minutes.** The 10-minute length is a
@@ -41,9 +52,25 @@ the enhancements (Step 11.5, `docs/post_submission_backlog.md`).
 
 ## Before submitting
 
-- [ ] The service runs the latest gated image; the custom-domain rule and A2's
-      dimensions are re-verified after any update.
-- [ ] All alarms OK; the budget alert is configured.
+- [x] The service runs the latest gated image (`1b310ba5…`, verified after
+      the roll-forward); the custom-domain rule and A2's dimensions were
+      re-verified.
+- [x] All alarms OK; the budget alert is configured.
 - [ ] The repository is clean (no secrets); the final commit is tagged.
-- [ ] After grading: delete the ECS service and cluster (`aws/DEPLOYMENT.md`,
-      cleanup), and consider Lightsail (`docs/hosting_strategy.md`).
+
+## Remaining before submission (as of 2026-12-06)
+
+Deliverables against SoW §2: see `docs/requirements_traceability_matrix.md`
+(section 1) and `docs/known_limitations.md`.
+
+| # | Item | State | Owner |
+|---|---|---|---|
+| 1 | **D8 runbook** (`docs/runbook.md`) | Written; awaiting owner review. "Add a user" and "update the corpus" not rehearsed | Project → owner |
+| 2 | **D1 W5 updates** (`docs/risk_register_w5.md`, `docs/pricing_memo_actuals.md`) | Written; awaiting owner review | Project → owner |
+| 3 | **D2 `docker compose up`** | Done: `compose.yaml` and `tests/test_compose_config.py`, verified at runtime 2026-12-06 (README) | Owner review |
+| 4 | Sanitised evidence in `docs/evidence/` | Inventory, then an explicit-allowlist bundle; manual review before commit | Owner (CloudShell) → review |
+| 5 | Presentation (5–6 slides) and recorded demo (about 10 min, working assumption) | To do | Owner |
+| 6 | README review: live URL, release `cc9aa7f`, links to the final documents; evaluator access through the submission channel | To do | Project |
+| 7 | Tag the final commit after the documentation is pushed | To do | Owner approval |
+| 8 | **Client events, not claimable by the project:** AC-1 sign-off; client approval of the synthetic labels; D8 handover session; AC-9 walk-through by client staff | Not done; disclosed | Client and owner |
+| 9 | After grading: delete the ECS service and cluster; keep or delete the SSM parameter, task role and boundary policy | Later | Owner |

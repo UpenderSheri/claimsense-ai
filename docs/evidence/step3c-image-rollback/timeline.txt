@@ -1,0 +1,72 @@
+2026-12-05T23:42:26+00:00 === STEP 3c ROLLBACK PRE-CHECKS ===
+2026-12-05T23:42:27+00:00 PASS: Account ****3109 confirmed
+2026-12-05T23:42:27+00:00 PASS: Evidence checksums OK: claimadvisor-snapshot-pre-11.5-20261205T205937Z-35AMEb
+2026-12-05T23:42:27+00:00 PASS: Evidence checksums OK: claimadvisor-step1-20261205T212135Z
+2026-12-05T23:42:27+00:00 PASS: Evidence checksums OK: claimadvisor-step3a-20261205T222405Z
+2026-12-05T23:42:27+00:00 PASS: Evidence checksums OK: claimadvisor-step3b-20261205T223056Z
+2026-12-05T23:42:31+00:00 PASS: Rollback candidate restores original container
+2026-12-05T23:42:32+00:00 PASS: Original evaluated image available in ECR
+2026-12-05T23:42:33+00:00 PASS: Persistent quota = 90
+2026-12-05T23:42:37+00:00 PASS: Narrowly scoped task role permissions verified
+2026-12-05T23:42:38+00:00 PASS: Lambda concurrency = 5
+2026-12-05T23:42:42+00:00 Target group ecs-gateway-tg-7590997c05c317513: weight=100, healthy=1
+2026-12-05T23:42:43+00:00 Target group ecs-gateway-tg-c68a72ebe5f0904bc: weight=0, healthy=0
+2026-12-05T23:42:43+00:00 PASS: Certificates, routing and monitoring verified
+2026-12-05T23:42:43+00:00 PASS: claimadvisor.ai: health HTTP 200, TLS verified
+2026-12-05T23:42:43+00:00 PASS: www.claimadvisor.ai: health HTTP 200, TLS verified
+2026-12-05T23:42:43+00:00 PASS: cl-15034cffb6f84086be8b6276bba015b5.ecs.us-east-1.on.aws: health HTTP 200, TLS verified
+2026-12-05T23:42:44+00:00 PASS: All five alarms OK
+2026-12-05T23:42:46+00:00 PASS: Rollback request passed local CLI validation
+2026-12-05T23:42:55+00:00 === SUBMITTING ONE ROLLBACK UPDATE ===
+2026-12-05T23:42:59+00:00 AWS accepted rollback update
+2026-12-05T23:43:22+00:00 Elapsed=26s new_deployment=IN_PROGRESS running=1 pending=1 digests=['pending', 'sha256:1b310ba5de83'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:43:44+00:00 Elapsed=49s new_deployment=IN_PROGRESS running=1 pending=1 digests=['pending', 'sha256:1b310ba5de83'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:44:07+00:00 Elapsed=72s new_deployment=IN_PROGRESS running=2 pending=0 digests=['sha256:1b310ba5de83', 'sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:44:31+00:00 Elapsed=95s new_deployment=IN_PROGRESS running=2 pending=0 digests=['sha256:1b310ba5de83', 'sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:44:54+00:00 Elapsed=118s new_deployment=IN_PROGRESS running=2 pending=0 digests=['sha256:1b310ba5de83', 'sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:45:17+00:00 Elapsed=141s new_deployment=IN_PROGRESS running=2 pending=0 digests=['sha256:1b310ba5de83', 'sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:45:40+00:00 Elapsed=164s new_deployment=IN_PROGRESS running=2 pending=0 digests=['sha256:1b310ba5de83', 'sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:46:03+00:00 Elapsed=187s new_deployment=IN_PROGRESS running=2 pending=0 digests=['sha256:1b310ba5de83', 'sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:46:26+00:00 Elapsed=210s new_deployment=IN_PROGRESS running=2 pending=0 digests=['sha256:1b310ba5de83', 'sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:46:49+00:00 Elapsed=233s new_deployment=IN_PROGRESS running=2 pending=0 digests=['sha256:1b310ba5de83', 'sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:47:11+00:00 Elapsed=256s new_deployment=IN_PROGRESS running=2 pending=0 digests=['sha256:1b310ba5de83', 'sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:47:34+00:00 Elapsed=279s new_deployment=IN_PROGRESS running=2 pending=0 digests=['sha256:1b310ba5de83', 'sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:47:57+00:00 Elapsed=301s new_deployment=IN_PROGRESS running=2 pending=0 digests=['sha256:1b310ba5de83', 'sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:48:20+00:00 Elapsed=324s new_deployment=IN_PROGRESS running=2 pending=0 digests=['sha256:1b310ba5de83', 'sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:48:43+00:00 Elapsed=347s new_deployment=IN_PROGRESS running=2 pending=0 digests=['sha256:1b310ba5de83', 'sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:49:06+00:00 Elapsed=370s new_deployment=IN_PROGRESS running=2 pending=0 digests=['sha256:1b310ba5de83', 'sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:49:29+00:00 Elapsed=393s new_deployment=IN_PROGRESS running=2 pending=0 digests=['sha256:1b310ba5de83', 'sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:49:51+00:00 Elapsed=416s new_deployment=IN_PROGRESS running=2 pending=0 digests=['sha256:1b310ba5de83', 'sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:50:14+00:00 Elapsed=439s new_deployment=IN_PROGRESS running=2 pending=0 digests=['sha256:1b310ba5de83', 'sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:50:37+00:00 Elapsed=461s new_deployment=IN_PROGRESS running=2 pending=0 digests=['sha256:1b310ba5de83', 'sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:51:00+00:00 Elapsed=484s new_deployment=IN_PROGRESS running=2 pending=0 digests=['sha256:1b310ba5de83', 'sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:51:23+00:00 Elapsed=507s new_deployment=IN_PROGRESS running=2 pending=0 digests=['sha256:1b310ba5de83', 'sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:51:46+00:00 Elapsed=530s new_deployment=IN_PROGRESS running=1 pending=0 digests=['sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('ACTIVE', 'COMPLETED')]
+2026-12-05T23:52:09+00:00 Elapsed=553s new_deployment=SUCCESSFUL running=1 pending=0 digests=['sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('DRAINING', 'COMPLETED')]
+2026-12-05T23:52:32+00:00 Elapsed=576s new_deployment=SUCCESSFUL running=1 pending=0 digests=['sha256:a097adf9deb1'] deployments=[('PRIMARY', 'IN_PROGRESS'), ('DRAINING', 'COMPLETED')]
+2026-12-05T23:52:54+00:00 Elapsed=599s new_deployment=SUCCESSFUL running=1 pending=0 digests=['sha256:a097adf9deb1'] deployments=[('PRIMARY', 'COMPLETED')]
+2026-12-05T23:52:54+00:00 PASS: Rollback deployment completed
+2026-12-05T23:52:54+00:00 === VERIFYING ORIGINAL CONFIGURATION ===
+2026-12-05T23:53:02+00:00 PASS: Narrowly scoped task role permissions verified
+2026-12-05T23:53:02+00:00 Known difference: quota task role remains attached
+2026-12-05T23:53:02+00:00 PASS: Original image, container and quota 25 restored
+2026-12-05T23:53:06+00:00 Target group ecs-gateway-tg-7590997c05c317513: weight=0, healthy=0
+2026-12-05T23:53:07+00:00 Target group ecs-gateway-tg-c68a72ebe5f0904bc: weight=100, healthy=1
+2026-12-05T23:53:07+00:00 PASS: Certificates, routing and monitoring verified
+2026-12-05T23:53:07+00:00 PASS: claimadvisor.ai: health HTTP 200, TLS verified
+2026-12-05T23:53:07+00:00 PASS: www.claimadvisor.ai: health HTTP 200, TLS verified
+2026-12-05T23:53:07+00:00 PASS: cl-15034cffb6f84086be8b6276bba015b5.ecs.us-east-1.on.aws: health HTTP 200, TLS verified
+2026-12-05T23:53:07+00:00 PASS: claimadvisor.ai: previous console version verified
+2026-12-05T23:53:07+00:00 PASS: www.claimadvisor.ai: previous console version verified
+2026-12-05T23:53:07+00:00 === AUTHENTICATED FUNCTIONAL RECOVERY ===
+2026-12-05T23:53:25+00:00 PASS: Alice login HTTP 200
+2026-12-05T23:53:25+00:00 PASS: Alice authorized claim list verified
+2026-12-05T23:53:30+00:00 PASS: Alice authorized claim HTTP 200
+2026-12-05T23:53:30+00:00 PASS: Alice unauthorized claim HTTP 403
+2026-12-05T23:53:30+00:00 PASS: Original application quota = 25
+2026-12-05T23:53:30+00:00 PASS: Previous application has no admin endpoint
+2026-12-05T23:53:30+00:00 === FINAL INFRASTRUCTURE VERIFICATION ===
+2026-12-05T23:53:31+00:00 PASS: Lambda concurrency = 5
+2026-12-05T23:53:31+00:00 PASS: Persistent SSM quota still 90
+2026-12-05T23:53:32+00:00 Alarm states: {'claimadvisor-A1-error-rate': 'OK', 'claimadvisor-A2-no-healthy-target': 'OK', 'claimadvisor-A3-mcp-lambda-errors': 'OK', 'claimadvisor-A4-workflow-errors': 'OK', 'claimadvisor/claimadvisor/RollbackAlarm': 'OK'}
+2026-12-05T23:53:32+00:00 PASS: All five alarms OK

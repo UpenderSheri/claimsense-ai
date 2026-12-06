@@ -1,0 +1,8 @@
+{
+  "daily_limit": 90,
+  "setting_status": "ok",
+  "source": "administrator",
+  "storage": "ssm",
+  "deployment_limit": 100,
+  "max_limit": 100
+}

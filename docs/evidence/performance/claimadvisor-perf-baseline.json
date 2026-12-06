@@ -1,0 +1,70 @@
+{
+  "label": "baseline",
+  "window_utc": [
+    "2026-12-05T21:01:25Z",
+    "2026-12-05T21:02:02Z"
+  ],
+  "claim": "CLM-2024-1800",
+  "successful_reads": 10,
+  "request_ids_captured": 10,
+  "client_claim_read_ms": {
+    "n": 10,
+    "min": 242.5,
+    "p50": 260.3,
+    "p95_indicative": 5049.6,
+    "max": 5049.6,
+    "mean": 756.6
+  },
+  "client_first_read_ms": 5049.6,
+  "client_subsequent_reads_ms": {
+    "n": 9,
+    "min": 242.5,
+    "p50": 260.2,
+    "p95_indicative": 456.2,
+    "max": 456.2,
+    "mean": 279.6
+  },
+  "client_health_ms": {
+    "n": 5,
+    "min": 6.8,
+    "p50": 7.8,
+    "p95_indicative": 9.0,
+    "max": 9.0,
+    "mean": 8.0
+  },
+  "app_claim_read_ms": {
+    "status": "Complete",
+    "rows": [
+      {
+        "n": "10",
+        "mean": "748.38",
+        "p50": "251.6",
+        "p95_indicative": "5042.1",
+        "max": "5042.1"
+      }
+    ]
+  },
+  "mcp_timing_ms": {
+    "status": "Complete",
+    "rows": []
+  },
+  "lambda_report_whole_window": {
+    "status": "Complete",
+    "rows": [
+      {
+        "invocations": "60",
+        "duration_mean": "28.4685",
+        "duration_p50": "6.85",
+        "duration_p95": "104.3",
+        "duration_max": "293.56",
+        "cold_starts": "2",
+        "init_mean": "4107.665"
+      }
+    ]
+  },
+  "notes": [
+    "Ten samples: p95 is indicative only.",
+    "Lambda metrics are window-level, not individually attributed.",
+    "MCP timing instrumentation is expected only on the new image."
+  ]
+}

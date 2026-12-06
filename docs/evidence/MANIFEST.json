@@ -1,0 +1,145 @@
+{
+  "created_utc": "20261206T140714347128Z",
+  "account": "****3109",
+  "files_total": 14,
+  "provenance_counts": {
+    "original-checksum-verified": 7,
+    "recovery-checksum-verified": 3,
+    "interrupted-session": 1,
+    "standalone-packaging-checksum": 3
+  },
+  "provenance_definitions": {
+    "original-checksum-verified": "Verified against the original SHA256SUMS created when the step completed.",
+    "recovery-checksum-verified": "Verified against SHA256SUMS created by the separate recovery verification session.",
+    "interrupted-session": "Original roll-forward session was interrupted. Checksum generated during packaging, not at deployment completion.",
+    "standalone-packaging-checksum": "No original source checksum available. Checksum generated during packaging."
+  },
+  "files": [
+    {
+      "bundle_path": "evidence/step00-snapshot/summary-masked.json",
+      "source": "~/claimadvisor-snapshot-pre-11.5-20261205T205937Z-35AMEb/summary-masked.json",
+      "bytes": 1155,
+      "sha256": "15a6c21bd88b943fb58e9c4d3a566a522d9ef5c92569362e8ba02cd2e7fd607a",
+      "provenance": "original-checksum-verified",
+      "source_checksum": "verified",
+      "note": "Verified against the original SHA256SUMS created when the step completed."
+    },
+    {
+      "bundle_path": "evidence/step01-ssm-iam/summary-masked.json",
+      "source": "~/claimadvisor-step1-20261205T212135Z/summary-masked.json",
+      "bytes": 1345,
+      "sha256": "eff54dd03c511f987f4443dfe95fe847170a698385c032b7d4d22864380e7454",
+      "provenance": "original-checksum-verified",
+      "source_checksum": "verified",
+      "note": "Verified against the original SHA256SUMS created when the step completed."
+    },
+    {
+      "bundle_path": "evidence/step3a-preflight/summary-masked.json",
+      "source": "~/claimadvisor-step3a-20261205T222405Z/summary-masked.json",
+      "bytes": 2033,
+      "sha256": "be39b40f2c391d32eccad3558db09a2802550196ef980eb244c3013696cd8f43",
+      "provenance": "original-checksum-verified",
+      "source_checksum": "verified",
+      "note": "Verified against the original SHA256SUMS created when the step completed."
+    },
+    {
+      "bundle_path": "evidence/step3b-deployment/summary-masked.json",
+      "source": "~/claimadvisor-step3b-20261205T223056Z/summary-masked.json",
+      "bytes": 1041,
+      "sha256": "a18a3a8755916132aa428ff64465b271b9792ab7684f868956e52d1838ffeeac",
+      "provenance": "original-checksum-verified",
+      "source_checksum": "verified",
+      "note": "Verified against the original SHA256SUMS created when the step completed."
+    },
+    {
+      "bundle_path": "evidence/step3b-deployment/timeline.txt",
+      "source": "~/claimadvisor-step3b-20261205T223056Z/timeline.txt",
+      "bytes": 8666,
+      "sha256": "a1863303f005d5ac41bb5585cc70b683b04ba938a20f70e65a2b9fb82a3ed819",
+      "provenance": "original-checksum-verified",
+      "source_checksum": "verified",
+      "note": "Verified against the original SHA256SUMS created when the step completed."
+    },
+    {
+      "bundle_path": "evidence/step3c-image-rollback/report-masked.json",
+      "source": "~/claimadvisor-step3c-20261205T234226823919Z/report-masked.json",
+      "bytes": 3170,
+      "sha256": "39605f2c721f49b791e5f0d4557aa005a0cbb7e08066370c07642ba66a5018fd",
+      "provenance": "original-checksum-verified",
+      "source_checksum": "verified",
+      "note": "Verified against the original SHA256SUMS created when the step completed."
+    },
+    {
+      "bundle_path": "evidence/step3c-image-rollback/timeline.txt",
+      "source": "~/claimadvisor-step3c-20261205T234226823919Z/timeline.txt",
+      "bytes": 8910,
+      "sha256": "1f441b647fa876baa69de9ec08fa84c068b2f1f15c04fddf50e87e1a4533332e",
+      "provenance": "original-checksum-verified",
+      "source_checksum": "verified",
+      "note": "Verified against the original SHA256SUMS created when the step completed."
+    },
+    {
+      "bundle_path": "evidence/step3d-rollforward-interrupted/timeline.txt",
+      "source": "~/claimadvisor-step3d-20261206T000541901217Z/timeline.txt",
+      "bytes": 8698,
+      "sha256": "7e41a0d024986d56c79531cd23689f833ba7c5d31c807b4f2309436f90354d20",
+      "provenance": "interrupted-session",
+      "source_checksum": "generated-during-packaging",
+      "note": "Original roll-forward session was interrupted. Checksum generated during packaging, not at deployment completion."
+    },
+    {
+      "bundle_path": "evidence/step3d-recovery-verification/report-masked.json",
+      "source": "~/claimadvisor-recovery3d-20261206T004213092424Z/report-masked.json",
+      "bytes": 2540,
+      "sha256": "d0aeb67aa36fb9f7be941698ed10ffa96a779fa50d33a104fdefe768e9c18768",
+      "provenance": "recovery-checksum-verified",
+      "source_checksum": "verified",
+      "note": "Verified against SHA256SUMS created by the separate recovery verification session."
+    },
+    {
+      "bundle_path": "evidence/step3d-recovery-verification/timeline.txt",
+      "source": "~/claimadvisor-recovery3d-20261206T004213092424Z/timeline.txt",
+      "bytes": 2392,
+      "sha256": "9d29fe1149e1be43d0d9a9ec670e77876898de539c31c6609982c3fad7f82a16",
+      "provenance": "recovery-checksum-verified",
+      "source_checksum": "verified",
+      "note": "Verified against SHA256SUMS created by the separate recovery verification session."
+    },
+    {
+      "bundle_path": "evidence/step3d-recovery-verification/bob-quota-response.json",
+      "source": "~/claimadvisor-recovery3d-20261206T004213092424Z/bob-quota-response.json",
+      "bytes": 145,
+      "sha256": "01844d198e614954d19979d9360f0ebe1f7bd5517f47d6077d6a477302dea0d4",
+      "provenance": "recovery-checksum-verified",
+      "source_checksum": "verified",
+      "note": "Verified against SHA256SUMS created by the separate recovery verification session."
+    },
+    {
+      "bundle_path": "evidence/performance/claimadvisor-perf-baseline.json",
+      "source": "~/claimadvisor-perf-baseline.json",
+      "bytes": 1466,
+      "sha256": "112a1ad58cc3aa279785a78a48d2c0f241bd9e2a922a90aa7de79096a769b4d2",
+      "provenance": "standalone-packaging-checksum",
+      "source_checksum": "generated-during-packaging",
+      "note": "No original source checksum available. Checksum generated during packaging."
+    },
+    {
+      "bundle_path": "evidence/performance/claimadvisor-perf-after.json",
+      "source": "~/claimadvisor-perf-after.json",
+      "bytes": 1690,
+      "sha256": "d420f7ba2fbf4740beeaf7a23eebef5de3c226235ecbb76aa44892217e24d87f",
+      "provenance": "standalone-packaging-checksum",
+      "source_checksum": "generated-during-packaging",
+      "note": "No original source checksum available. Checksum generated during packaging."
+    },
+    {
+      "bundle_path": "evidence/step11-drill/claimadvisor-drill-timeline.txt",
+      "source": "~/claimadvisor-drill-timeline.txt",
+      "bytes": 2103,
+      "sha256": "95bc8bf455ff8ea1d84d00ab072fdd1d9af66243a735473df7cf7b5ae4cce59f",
+      "provenance": "standalone-packaging-checksum",
+      "source_checksum": "generated-during-packaging",
+      "note": "No original source checksum available. Checksum generated during packaging."
+    }
+  ]
+}
