@@ -1,6 +1,6 @@
 # Known limitations and accepted risks (final submission)
 
-**Status:** as of 2026-12-06. The application code is frozen at release
+**Status:** as of 2026-12-07. The application code is frozen at release
 `cc9aa7f`, image `sha256:1b310ba5…` (CI gate run #31), which runs at
 https://claimadvisor.ai.
 **Audience:** the client and course evaluators. Each item gives what is
@@ -16,6 +16,50 @@ limited, its effect, and where the evidence or decision is recorded.
 | **D1** | Partial | W5 updates of the SoW's risk register and pricing memo are written (`docs/risk_register_w5.md`, `docs/pricing_memo_actuals.md`). Actual fees aren't available (hours not logged); cloud costs are estimates. There's no machine-readable tool-contract schema in the repository (G-08) |
 | **D4** registry location | Deviation | The SoW says "the Client's ECR"; the registry is in the project's own AWS account |
 | **Client approvals** | Not obtained | No client sign-off (AC-1), no client approval of the 128 synthetic labels, no handover (D8) and no AC-9 walk-through. None of these is claimed |
+
+## Model end of life: `gpt-4o-mini-2024-07-18` shuts down on 2027-01-14
+
+OpenAI's deprecations page (https://developers.openai.com/api/docs/deprecations)
+lists the pinned agent model `gpt-4o-mini-2024-07-18` for shutdown on
+**January 14, 2027** (RTM G-22). The evaluated release and production use
+this model (`services/model_config.py`, `AGENT_MODEL`). **The model is not
+changed for the submission.**
+
+**What happens after the shutdown,** from the implemented behaviour
+(`claimsense_agents/run_claim_workflow.py`, tested by
+`test_model_failure_falls_back_to_rules_and_never_approves`):
+- **The AI agents can't run.** Every recommendation falls back to the
+  deterministic business rules. Cards show `engine: rules`,
+  `ai_analysis_status: failed`, the concern `ai_analysis_failed`, and no AI
+  summary.
+- **Still produced from the rules:**
+  - date-independent denials (for example, liability-only cover). An
+    out-of-period denial needs the Document Reader to confirm the incident
+    date (PD-2), so without the AI it becomes a review instead;
+  - mandatory routes (SIU for a fraud score of at least 0.70; the total-loss
+    appraiser for an estimate of at least 75% of ACV);
+  - the deterministic figures and the confirmation line.
+- **No claim can be approved.** Approval needs validated AI analysis, so
+  claims that would otherwise be approved become **"Refer for adjuster
+  review"**. The fallback is fail-safe: it never produces a false approval.
+  But the system stops being useful for approvals, and the acceptance
+  results (AC-2, AC-7 and the 147/150 evaluation) no longer describe its
+  behaviour.
+- **The evaluation suite and the CI evaluation gate** would also stop passing
+  on this model.
+
+**Grading window:** live AI recommendations depend on this model being
+available, so grading should finish **before 2027-01-14**.
+
+**Post-submission (planned, not done):**
+1. Choose a supported replacement model.
+2. Run regression evaluations: the full 150-case suite through the CI gate,
+   with repetitions for consistency, and the instructor cases 22/22.
+3. Redeploy the newly gated image by digest, with the pre-flight, deployment
+   and verification steps in `docs/runbook.md`.
+
+The model choice changes cost and behaviour, so the evaluation results must
+be re-established, not assumed.
 
 ## Model behaviour (fail-safe, never a false approval)
 

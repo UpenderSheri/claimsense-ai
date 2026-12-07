@@ -1,108 +1,97 @@
-# claimsense-ai
+# claimsense-ai: AI Claim Advisor
 
-ClaimSense AI — Multi-agent claims adjudication copilot with deterministic controls, evidence-grounded reasoning, and human confirmation.
+ClaimSense AI (public name **AI Claim Advisor**) is a multi-agent claims recommendation system with
+deterministic controls, evidence-grounded reasoning and mandatory human confirmation.
 
-ClaimSense drafts a first-decision **recommendation** for auto physical-damage
-claims. A licensed adjuster confirms every outcome; the system never approves,
-denies or pays a claim (ADR-003). Built for the Interview Kickstart FDE
-capstone (client scenario: AutoSure Insurance, synthetic data only).
+It drafts a first-decision **recommendation** for auto physical-damage claims: approve, deny, refer
+for adjuster review, or route to a specialist. It shows the figures, the reasoning and the policy
+citations. A licensed adjuster confirms every outcome. The system never approves, denies, pays or
+writes to the claims system itself (ADR-003, CLS-PAY-012). It was built for the Interview Kickstart
+FDE capstone; the client scenario is AutoSure Insurance, and all data is synthetic.
 
-## Status (Milestone 5, Step 5.3 complete)
+**Start here:** [docs/HANDOVER.md](docs/HANDOVER.md), the handover index for evaluators.
+
+## Status (final submission, 2026-12-07)
 
 | Area | Status |
 |---|---|
-| Four OpenAI agents and RAG (Milestone 3) | Working; agents pinned to `gpt-4o-mini-2024-07-18`, temperature 0 (`services/model_config.py`) |
-| Deterministic business rules, DEC-009 gate order (`services/business_rules.py`) | Done; first-pass approval band undefined (U-1), interim assumption DA-1 (ADR-016) |
-| Rules + AI combination, output validation, CLS-PER-006 renewal exception | Done (`services/recommendation_policy.py`, `output_validator.py`, `policy_exceptions.py`) |
-| MCP contract v2 (`claimsense-mcp-2.0`): contract fields only, OCR text only when Completed, fail-closed client check | Done locally (ADR-017) |
-| FastAPI API with JWT (OAuth2 Bearer) authentication | Done |
-| Role + per-claim RBAC before any MCP/RAG/agent call | Done (100-case RBAC matrix) |
-| JWT verified again **inside** the MCP server; one audit record per MCP call | Done |
-| MCP over stdio (default) and over MCP Streamable HTTP | Done |
-| MCP server on **AWS Lambda** (SoW D5) | Deployed 24 Nov 2026 with contract **v1**. The current client **refuses** it until it is rebuilt and redeployed; use the local MCP server meanwhile ([details](docs/mcp_deployment_compatibility.md)) |
-| SoW **AC-5** (Alice 403, Bob 200) and **AC-6** (every MCP call audited) | PASS locally; the Lambda evidence (24 Nov) predates contract v2 and must be re-collected after the redeploy |
-| Automated tests | **1504 passed** (OpenAI blocked; agents, RAG mocked) |
-| Evaluation framework (`claimsense_eval/`): runner over the API + local MCP, schema, fixtures, scorers, cost, quality gate | Built (Steps 5.4B–5.4C); acceptance dataset and live run not yet done ([design](docs/evaluation_framework_design.md)) |
-| Evaluation suite / CI eval gate, dashboards, runbook (W5) | Not done - see [Known gaps](#known-gaps-and-limitations) and the [requirements traceability matrix](docs/requirements_traceability_matrix.md) |
+| **Live application** | **https://claimadvisor.ai**, on Amazon ECS Express Mode. Production release **`cc9aa7f`**, image `sha256:1b310ba5…`, gated by CI run #31. The MCP server runs on AWS Lambda (contract `claimsense-mcp-2.1`) |
+| Four AI agents | Document Reader, Coverage, Fraud/SIU and Final Recommendation (OpenAI Agents SDK; `gpt-4o-mini-2024-07-18`, temperature 0), orchestrated by `claimsense_agents/run_claim_workflow.py` |
+| Deterministic business rules | The DEC-009 gate order, net payable and total-loss ratio in exact Decimal arithmetic; mandatory routes (SIU, total loss) and senior confirmation (`services/business_rules.py`) |
+| AI guardrails | Output validation (figures, document IDs, clause citations, decision claims, cross-record references), input screening, approval only from **validated** AI analysis, rejected AI text withheld (ADR-031), a confirmation line on every card, no write tools, a per-user daily quota |
+| RAG | ChromaDB over the 12-clause AutoSure policy manual (`text-embedding-3-small`); coverage citations limited to the clauses retrieved for that claim |
+| MCP | The single audited data path. The user's own JWT is verified again and claim access re-checked on every tool call; one audit record per call |
+| Security and RBAC | JWT (HS256), Argon2 passwords, two-layer RBAC (API and MCP) for the four CMS groups, secrets in SSM, security headers and CSP on the console |
+| Automated tests | Local: **2,058 passed**. GitHub CI: **2,056 passed, 2 skipped, 0 failed** (run 47663326237 on `3a43dd8`; the 2 skips need a local Lambda build) |
+| AI evaluation | CI gate run #31 on the released code: **147/150 (98%)**, instructor cases **22/22**, **0 false approvals** in evaluated cases. The final 3 × 150 series passed (combined p95 16.1 s). [Run log](docs/live_evaluation_runs.md) |
+| CI/CD | `test` → `eval-gate` (live 150-case evaluation inside the release image) → `publish` (the same image to ECR by commit SHA, through OIDC). A failed or skipped gate never publishes |
+| Operations | CloudWatch dashboard, alarms A1–A4 with SNS; incident drill and **container-image rollback** rehearsed on production; [runbook](docs/runbook.md) |
+| Local stack | `docker compose up --build` ([compose.yaml](compose.yaml)), verified at runtime |
+| Client-dependent items | **Not completed:** AC-1 sign-off, client approval of the synthetic labels, the D8 handover session and the AC-9 walk-through. See the [traceability matrix](docs/requirements_traceability_matrix.md) |
+
+**Release and submission commits:**
+- **`cc9aa7f`** is the application release: built once, evaluated, published and running in
+  production.
+- Later commits (`00653f1`, the final submission commit) change only documentation, evidence, the
+  compose file, tests and the deployment template's digest pin. **The application code is the same
+  as `cc9aa7f`.**
 
 ## Architecture
 
-Only the **MCP integration server** runs in AWS. The API, the workflow, the
-agents and RAG run in the development environment (GitHub Codespaces) and call
-MCP over HTTPS, or the local stdio server. **Until the Lambda is redeployed
-with contract v2, only the local MCP server works** (ADR-018).
-
 ```mermaid
 flowchart LR
-  subgraph CS["GitHub Codespaces (development host)"]
-    USER["Adjuster / curl / CLI"]
-    API["FastAPI API<br/>api/main.py<br/>JWT check → RBAC → workflow"]
-    WF["Workflow: business rules + 4 agents<br/>run_claim_workflow()"]
-    AG["4 agents<br/>OpenAI Agents SDK"]
-    RAG["RAG<br/>ChromaDB (chroma_db/)"]
-    MC["MCP client<br/>mcp_client/client.py"]
-    MSL["Local MCP server<br/>mcp_server/server.py (stdio)"]
-    LOG["Audit logs<br/>logs/access_audit.jsonl"]
-    USER -->|"POST /token, then Bearer JWT"| API
-    API --> WF
-    API --> LOG
-    WF --> AG
-    WF --> RAG
-    WF --> MC
-    MC -.->|"default: stdio<br/>JWT in MCP request meta"| MSL
+  U["Adjuster (browser)"] -->|"HTTPS"| DNS["claimadvisor.ai<br/>(Cloudflare DNS)"]
+  DNS --> ALB["Load balancer, ACM TLS<br/>(ECS Express Mode)"]
+  subgraph ECS["ECS Express service (1 task, 0.5 vCPU / 1 GB)"]
+    API["FastAPI + console<br/>JWT → RBAC → quota"]
+    WF["Workflow: business rules<br/>+ 4 agents + validation"]
+    RAG["RAG: ChromaDB index<br/>(built into the image)"]
+    API --> WF --> RAG
   end
-
-  subgraph AWS["AWS account · us-east-1"]
-    URL["Lambda Function URL<br/>AuthType NONE<br/>reserved concurrency 5"]
-    LWA["AWS Lambda Web Adapter layer"]
-    MSH["MCP server, Streamable HTTP<br/>mcp_server/http_app.py<br/>JWT verify → claim RBAC → data"]
-    SSM[("SSM SecureString<br/>JWT signing secret")]
-    CW[("CloudWatch Logs<br/>audit records, 90 days")]
-    DATA[("Bundled synthetic data<br/>claims JSON + claim PDFs")]
-    URL --> LWA --> MSH
-    MSH -->|"read at cold start"| SSM
-    MSH -->|"stdout JSON lines"| CW
-    MSH --> DATA
-  end
-
-  MC ==>|"CLAIMSENSE_MCP_URL set:<br/>HTTPS + Authorization: Bearer user JWT"| URL
-  AG -.-> OAI[("OpenAI API")]
-  RAG -.-> OAI
+  ALB --> API
+  WF -->|"user's JWT over HTTPS"| MCP["MCP server on AWS Lambda<br/>JWT verify → claim RBAC → data<br/>(contract 2.1)"]
+  MCP --> DATA[("Synthetic claims,<br/>policies, PDFs")]
+  WF -.-> OAI[("OpenAI API")]
+  SSM[("SSM: OpenAI key, JWT secret,<br/>password hashes, quota setting")] -.-> API
+  SSM -.-> MCP
+  API -.-> CW[("CloudWatch: logs, audit,<br/>dashboard, alarms → SNS")]
+  MCP -.-> CW
+  GH["GitHub Actions:<br/>test → eval gate → publish"] --> ECR[("ECR: claimsense/agents:&lt;SHA&gt;")]
+  ECR -.->|"deployed by digest"| ECS
 ```
 
 Trust boundaries (ADR-002, ADR-009 … ADR-014):
 
-1. **API**: verifies the JWT, then the user's role and the instructor's
-   per-claim access decision. Denied requests never reach MCP, RAG or agents.
-2. **MCP server**: verifies the *same user's* JWT again and re-checks claim
-   access for every tool call (defense in depth); writes the audit record.
-3. **Models** receive claim facts only: no requester identity, no holder
-   names, no access map (ADR-012).
-4. **Adjuster**: confirms every recommendation (ADR-003).
+1. **API:** verifies the JWT, then the user's role and the per-claim access
+   decision. Denied requests never reach MCP, RAG or the agents.
+2. **MCP server:** verifies the *same user's* JWT again and re-checks claim
+   access on every tool call (defence in depth); writes the audit record.
+3. **Models:** receive claim facts only, never the requester's identity,
+   holder names or the access map (ADR-012).
+4. **Adjuster:** confirms every recommendation (ADR-003).
 
 ### Repository layout
 
 | Path | Purpose |
 |---|---|
-| `api/main.py` | FastAPI app: `/health`, `/token`, `/claims/{claim_id}/recommendation` |
-| `services/auth.py` | Argon2 password check, JWT issue/verify (HS256) |
-| `services/rbac.py` | Role permissions + per-claim access from the instructor data |
-| `services/access_audit.py`, `services/request_log.py` | Structured audit records and request metrics |
-| `services/model_input.py` | Removes sensitive fields from AI model inputs; holder-name redaction (also used by the MCP server) |
+| `api/main.py` | FastAPI app: health, token, claims, recommendation, PDF, policy clauses, administration (`/admin/quota`), console |
+| `app/console/` | AI Claim Advisor web console (plain JavaScript, strict CSP) |
+| `services/auth.py`, `rbac.py`, `admin.py` | Argon2 and JWT; role and per-claim access; administrator allowlist |
 | `services/business_rules.py` | DEC-009 gates, net payable, total-loss ratio (exact Decimal) |
-| `services/recommendation_policy.py`, `output_validator.py`, `policy_exceptions.py` | Rules + AI combination, AI output validation, documented policy exceptions |
-| `services/model_config.py` | Pinned model snapshot, temperature, embedding model |
-| `services/request_context.py` | Per-request user, request ID and JWT (never logged) |
+| `services/recommendation_policy.py`, `output_validator.py`, `policy_exceptions.py`, `evidence_checks.py` | Rules and AI combination, AI output validation, policy exceptions, document field checks |
+| `services/quota.py`, `quota_settings.py` | Per-user daily quota; administrator setting in SSM (fails closed) |
+| `services/model_config.py`, `model_input.py` | Pinned models; removing sensitive fields from model input |
+| `services/access_audit.py`, `request_log.py`, `request_context.py` | Audit records, request metrics and MCP timing, per-request context |
 | `claimsense_agents/` | Workflow (`run_claim_workflow.py`) and the four agents |
-| `mcp_server/server.py`, `access.py` | MCP tools + JWT/RBAC/audit for every call (stdio) |
-| `mcp_server/http_app.py`, `lambda_secrets.py` | Same server over HTTP; SSM secret loader (Lambda) |
-| `mcp_client/` | MCP client (stdio or HTTP) and smoke test |
-| `scripts/` | Credentials, token, log scan, Lambda build |
-| `aws/` | Deploy + evidence scripts, targets, IAM policy, [DEPLOYMENT.md](aws/DEPLOYMENT.md) |
 | `retrieval/` | RAG ingest and search |
-| `tests/` | 1504 tests (rules, workflow, validation, evaluation framework, API, MCP, HTTP, packaging, AWS scripts with a fake AWS CLI) |
-| `claimsense_eval/`, `evals/` | Evaluation runner, schema, loader, fixtures, scoring, gate and reports; evaluation data ([evals/README.md](evals/README.md)) |
-| `docs/` | [Evaluation framework design](docs/evaluation_framework_design.md), [Requirements traceability matrix](docs/requirements_traceability_matrix.md), [MCP deployment compatibility](docs/mcp_deployment_compatibility.md), [output validation limitations](docs/output_validation_limitations.md) |
+| `mcp_server/`, `mcp_client/` | MCP tools with JWT, RBAC and audit (stdio and HTTP); client with contract checks |
+| `claimsense_eval/`, `evals/` | Evaluation runner, scoring, gate and reports; the 150-case dataset |
+| `data/instructor/` | Synthetic AutoSure data: claims, policies, 74 claim PDFs, policy manual |
+| `tests/` | 2,058 offline tests (OpenAI blocked) |
+| `scripts/` | Credentials, tokens, live evaluation, log scan, Lambda build |
+| `aws/` | Lambda deployment, ECS service template, IAM, CloudWatch, [DEPLOYMENT.md](aws/DEPLOYMENT.md) |
+| `docs/` | Handover index, runbook, reports, evidence, traceability (see [docs/HANDOVER.md](docs/HANDOVER.md)) |
+| `Dockerfile`, `compose.yaml`, `.github/workflows/ci.yml` | Release image, local stack, CI/CD |
 
 ## Setup from a fresh clone
 
@@ -397,7 +386,8 @@ names, VINs, claim text, JWTs, Argon2 hashes, API keys and known secrets
 OPENAI_API_KEY=test-key-not-real OPENAI_BASE_URL=http://127.0.0.1:9 python -m pytest tests/ -q
 ```
 
-**1962 passed** (GitHub Codespaces, Python 3.14.2; Step 5.8). Tests create their own
+**Latest results:** 2,058 passed locally (GitHub Codespaces, Python 3.14.2); GitHub CI run
+47663326237: 2,056 passed, 2 skipped (they need a local Lambda build), 0 failed. Tests create their own
 temporary JWT secrets, credentials and audit files; agents and RAG are mocked;
 the OpenAI variables above make any unmocked call fail locally. Coverage
 includes: 401 cases (missing, expired, forged, `alg: none`, wrong issuer),
@@ -455,10 +445,12 @@ python aws/deploy_mcp_lambda.py --target personal --apply                # deplo
 python aws/collect_evidence.py --target personal --ac5-ac6               # AC-5 / AC-6 evidence
 ```
 
-- **What runs in AWS**: the MCP server only, as a ZIP Lambda (Python 3.12,
+- **What this section covers**: the MCP server, as a ZIP Lambda (Python 3.12,
   x86_64, 512 MB, 30 s) with the AWS Lambda Web Adapter layer, a Function URL,
   the JWT secret in SSM SecureString, an execution role limited to its logs
   and that one parameter, and a CloudWatch log group with 90-day retention.
+  The API, console, agents and RAG run in the ECS Express service (see "Live deployment" and
+  [aws/DEPLOYMENT.md](aws/DEPLOYMENT.md)).
 - **Targets**: `--target personal` / `--target ik` select the AWS CLI profile,
   region, the target's own JWT secret and demo logins. The same ZIP and code
   deploy to any account. Every deploy shows the signed-in account (masked),
@@ -470,6 +462,8 @@ python aws/collect_evidence.py --target personal --ac5-ac6               # AC-5 
 > **Outdated since Step 5.3E.** This deployment serves MCP contract v1. The
 > current client refuses it (`MCPContractError`) until the ZIP is rebuilt and
 > redeployed; see [docs/mcp_deployment_compatibility.md](docs/mcp_deployment_compatibility.md).
+> **Resolved:** redeployed with contract 2.1 on 2026-12-04 (reserved concurrency 5), with AC-5 and
+> AC-6 re-collected live ([aws/DEPLOYMENT.md](aws/DEPLOYMENT.md)).
 
 Deployed to the author's personal AWS account in `us-east-1` with temporary
 credentials (`aws login`, MFA) for an IAM user holding
@@ -542,36 +536,38 @@ separate cleanup policy.
 
 ## Known gaps and limitations
 
-- **Deployer IAM policy** has the privilege-escalation path described above
-  (must be tightened before the IK account).
-- **Only the MCP layer is in AWS.** The API, workflow, agents and RAG run in
-  Codespaces; ADR-008's Bedrock AgentCore target is not implemented (ADR-013).
-- **Evaluation suite**: the framework and quality gate exist (Steps
-  5.4B–5.4C), but the acceptance dataset, a live run and the CI eval gate are
-  not done.
-- **Model deprecation**: OpenAI lists the pinned `gpt-4o-mini-2024-07-18` as
-  deprecated with shutdown on 2027-01-14 (RTM G-22).
-- **Lambda redeploy pending**: the deployed MCP server is contract v1 and is
-  refused by the current client; AC-5/AC-6 evidence must be re-collected.
-- **First-pass approval band** (DEC-009 gate 6) is undefined; DA-1 is our
-  interim assumption and W1-F01 may diverge from its label (ADR-016).
-- **Retained deviations, awaiting instructor confirmation** (ADR-018): three of
-  the six contract tools (G-07); untyped contract values (G-08); ChromaDB
-  vector retrieval instead of DEC-011's BM25 (G-09), retained for the
-  capstone with no recall benchmarking (ADR-019).
-- **CI** passed on the Milestone 4 changes (Python 3.11); it has not yet run on
-  the Step 5.3 changes. The Docker image was last rebuilt in Milestone 4.
-- **Observability W5 items**: no CloudWatch dashboard, alarm or incident drill yet.
-- **Python versions differ** (pending environment consistency issue, RTM G-23):
-  local development 3.14, CI and Docker 3.11, Lambda 3.12.
-- **Privacy**: holder names, adjusters, uploaders and access data never leave
-  the MCP server, but other names in claim documents (witnesses, officers) and
-  VINs still reach the model; adjuster names inside document text are not
-  redacted. Output-validation limits: [docs/output_validation_limitations.md](docs/output_validation_limitations.md).
-- **Rate limiting**: none for `/token` or MCP (the SoW contract's 20 calls/s).
-- **Operations**: `aws login` sessions expire (sign in again and re-run; every
-  deploy step is safe to repeat); the adapter layer version is pinned to 30;
-  `opentelemetry-api` is not pinned in the Lambda build.
-- **Housekeeping**: one Milestone 3 test writes a line to
-  `logs/claim_audit.jsonl`; `mcp_server/client.py` (unused legacy client) and
-  the standalone `run_*_workflow.py` scripts predate the Milestone 4 changes.
+The complete, current list is in **[docs/known_limitations.md](docs/known_limitations.md)**. The most
+important items:
+
+- **Model end of life:** OpenAI shuts down the pinned `gpt-4o-mini-2024-07-18` on
+  **2027-01-14** (RTM G-22). After that, every recommendation falls back to the deterministic
+  rules. Nothing can be approved (approval needs validated AI analysis), and the evaluation results
+  no longer apply. Migration, a regression evaluation and redeployment are post-submission work.
+  Grading should finish before that date.
+- **Client-dependent acceptance items not completed:** AC-1 sign-off; client approval of the 128
+  synthetic labels; the D8 handover session; the AC-9 runbook walk-through by client staff.
+- **Model behaviour (fail-safe):** clear-case acceptance 90.9% in run #31 (threshold 90%);
+  validator rejections 7.1% (G-30); SYN-COV-005 always goes to review (G-32); narrative evidence is
+  judged by the agents (G-31); the contract's determinism requirement is not met and is disclosed
+  (ADR-030). No false approvals were observed.
+- **Design deviations:**
+  - vector retrieval instead of BM25 (G-09);
+  - three of the six contract tools and untyped contract values (G-07, G-08);
+  - the registry is in the project's own AWS account;
+  - ADR-008's Bedrock AgentCore target is not used: the agents run in the ECS container.
+- **Operations:**
+  - one ECS task, with in-memory usage counters;
+  - the first claim read after idle takes about 5 s (suspected Lambda cold starts);
+  - A1 detects in about 10 minutes by design;
+  - four accepted HIGH CVEs in `util-linux` (no Debian fix yet);
+  - the rollback retained the task role (`docs/incident_drill_report.md`).
+- **Deployer IAM policy** has the privilege-escalation path described above (acceptable in the
+  personal account; tighten it before any shared account).
+- **Python versions:** 3.14.2 for local development, CI and Docker; 3.12 for the Lambda (RTM G-23).
+- **Privacy:** holder names, adjusters, uploaders and access data never leave the MCP server, but
+  other names in claim documents (witnesses, officers) and VINs still reach the model.
+  Output-validation limits: [docs/output_validation_limitations.md](docs/output_validation_limitations.md).
+- **Rate limiting:** none for `/token` or MCP (the SoW contract's 20 calls/s). Recommendations are
+  limited by the daily quota.
+- **Housekeeping:** `mcp_server/client.py` (an unused legacy client) and the standalone
+  `run_*_workflow.py` scripts predate Milestone 4.
