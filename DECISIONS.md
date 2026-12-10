@@ -2312,3 +2312,59 @@ also need to verify a recommendation against the supporting documents.
   unchanged and accepted for the capstone: these findings, the root user in
   the container, and Python packages outside basic scanning.
 
+## ADR-034 — Public Repository for Capstone Evaluation
+
+**Date:** December 10, 2026\
+**Status:** Accepted. Public release is approved and pending the final
+visibility change, which the owner makes. Documentation and repository
+settings only. No application code, agents, prompts, datasets, labels,
+thresholds, image or AWS resource changes.
+
+### Context
+
+- Interview Kickstart asked for the repository to be made public for capstone
+  evaluation.
+- The ADR-032 addendum (Step 5.8) approved the 74 instructor claim PDFs for the
+  **private** repository and private ECR image only, because no explicit
+  redistribution permission had been found.
+- A read-only readiness review (2026-12-09) found no credentials in any commit,
+  branch, tag, commit message, Actions artifact or evidence file. It found the
+  AWS account ID, unmasked, in four publish-job logs (runs 47249828921,
+  47261991880, 47375152516, 47571344479): the ECR login step and the push
+  step's environment header print the registry host before `::add-mask::`
+  runs.
+
+### Decision
+
+- **Publication permission.** IK Operations confirmed in writing on
+  December 10, 2026 that the owner may publish this capstone repository,
+  including the instructor-provided synthetic claim and policy data, datasets
+  and evaluation cases shared in the FDE LevelUp Program. The owner keeps the
+  confirmation; it is not committed. This replaces the private-only
+  restriction in the ADR-032 addendum.
+- **Covered:** the 74 synthetic claim PDFs; `data/instructor/claimsense_data.json`
+  (claims, policies, users, policy manual); `data/instructor/claimsense_portal.html`
+  (the instructor file the data is extracted from); the instructor-labelled
+  cases and the datasets built from them (`evals/datasets/`). The rest of the
+  session pack (SoW document, console, CSVs, policy PDFs, zip) stays out of git.
+- **Actions logs.** Before the visibility change, the logs of the four runs
+  above are deleted. Masked copies (account ID replaced by `<ACCOUNT_ID>`),
+  run and job metadata, and each run's `eval-gate` artifact are kept locally
+  in `reports/ci-run-<id>/` (git-ignored). Run pages, job conclusions and
+  artifacts stay on GitHub. Results and image digests are already recorded in
+  `docs/live_evaluation_runs.md` and this file.
+- **Unchanged:** repository secrets, the `release` environment and its branch
+  policy, and the OIDC trust (it uses repository and environment IDs, which
+  don't change with visibility).
+
+### Consequences
+
+- After the visibility change, the repository, its history and the
+  remaining Actions logs and artifacts become publicly readable.
+- Follow-up (a later workflow change, not part of this decision): set the
+  registry mask before the ECR login step, so future publish logs don't print
+  the account ID.
+- Accepted: the five usernames, the production endpoints and the owner's
+  commit email become public. Login has no rate limit; evaluator passwords
+  are at least 12 characters, Argon2id-hashed, and are rotated after grading.
+

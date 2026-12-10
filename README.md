@@ -131,10 +131,11 @@ a new line and never changes existing values). See
 **Claim PDFs.** The instructor's 74 synthetic claim documents (every page marked
 "SYNTHETIC DOCUMENT · fictional data ... not a real record") are committed at
 `data/instructor/session_pack/synthetic_documents/claims/<CLAIM_ID>/*.pdf`, so a
-clean checkout, CI and the release image can serve them (ADR-032). No explicit
-redistribution permission was found: they are approved for this **private**
-repository and the **private** ECR image only, never public. The rest of
-the session pack (SoW, console, CSVs, policy PDFs, zip) stays out of git.
+clean checkout, CI and the release image can serve them (ADR-032). IK
+Operations confirmed in writing on 2026-12-10 that this repository may be
+published with the instructor-provided synthetic claim and policy data,
+datasets and evaluation cases (ADR-034). The rest of the session pack (SoW,
+console, CSVs, policy PDFs, zip) stays out of git.
 `python scripts/check_instructor_documents.py` confirms all 74 are present.
 Without them, the document tool still lists the claim's document inventory but
 with no text; the agents are skipped (`claim_document_text_unavailable`) and the

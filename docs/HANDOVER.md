@@ -1,8 +1,9 @@
 # AI Claim Advisor (ClaimSense AI): handover index
 
 **Audience:** Interview Kickstart evaluators and the client's reviewers.
-**As of:** 2026-12-07. The repository is **private**; access is described in
-section 24.
+**As of:** 2026-12-10. Public release of the repository for capstone
+evaluation is **approved** (ADR-034) and pending the final visibility change;
+access is described in section 24.
 **Read first:** this index, then `README.md`, then the traceability matrix
 (section 20).
 
@@ -187,15 +188,17 @@ The final 8-slide presentation, with speaker notes in the PowerPoint file:
 
 ## 23. Video recording
 
-*Placeholder.* The recorded demonstration (about 10 minutes) is planned for
-2026-12-07. Its link goes in the GitHub release notes and the IK submission.
+[AI Claim Advisor - Recorded Project Demonstration](https://drive.google.com/file/d/1WEBaysj-5PraTHUgax7neQMocp3DLPFP/view?usp=drive_link)
+(Google Drive, viewable by anyone with the link). The same link is in the
+GitHub release notes and the IK submission.
 
 ## 24. Secure evaluator access
 
-- **Repository:** private. The owner invites IK evaluators as **Read**
-  collaborators (GitHub → Settings → Collaborators) using the GitHub
-  usernames IK provides. The repository isn't made public: it contains course
-  material.
+- **Repository:** public release is approved at IK's request and pending
+  the final visibility change. IK Operations confirmed in writing on
+  2026-12-10 that the instructor-provided synthetic claim and policy data,
+  datasets and evaluation cases may be published (ADR-034). No credentials,
+  passwords or account IDs are in the repository.
 - **Live application:** https://claimadvisor.ai. The usernames are in
   `docs/demo_guide.md`. **Passwords are sent only through the IK submission
   channel, never in the repository, release notes or issues.**

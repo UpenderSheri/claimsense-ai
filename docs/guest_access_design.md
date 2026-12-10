@@ -8,10 +8,10 @@ application.
 
 ## Constraints
 
-- **Course materials are not shared.** The 74 instructor claim PDFs are
-  approved only for the private repository and the private ECR image. No
-  explicit redistribution permission was found. Guests must never receive
-  them, nor any other session-pack material.
+- **Course materials.** IK confirmed in writing on 2026-12-10 (ADR-034) that
+  the instructor-provided synthetic claim and policy data, datasets and
+  evaluation cases may be published with the repository. Guests still receive
+  only the allowlisted claims, and never other session-pack material.
 - **RBAC and audit stay as they are.** Guests are a separate, weaker identity;
   they never reuse an evaluator account.
 - **Model spend is bounded per guest.**

@@ -31,8 +31,9 @@ such as `aiclaimadvisor.com` or `claims.<your-domain>` needs three things:
   need the deferred guest design (`docs/guest_access_design.md`): separate
   accounts, an allowlist of claims, **no instructor PDFs**, and a low quota.
   Do not share evaluator passwords.
-- **Course materials.** The instructor documents are approved only for the
-  private repository and image. A public link must not expose them.
+- **Course materials.** IK confirmed in writing (2026-12-10, ADR-034) that the
+  instructor-provided synthetic data may be published with the repository.
+  Public visitors still get no application access without the guest design.
 - **Cost.**
   - The per-user daily quota limits model spend per account.
   - OpenAI budget alerts are notifications, not hard caps.
